@@ -1,0 +1,149 @@
+[
+  {
+    "title": "Communication-Efficient Learning of Deep Networks from Decentralized Data",
+    "authors": ["H. Brendan McMahan", "Eider Moore", "Daniel Ramage", "Seth Hampson", "Blaise Aguera y Arcas"],
+    "year": 2017,
+    "doi": "10.48550/arXiv.1602.05629",
+    "abstract": "Modern mobile devices have access to a wealth of data suitable for learning models, which in turn can greatly improve the user experience on the device. Federated averaging enables decentralized training across distributed clients by aggregating local stochastic gradient updates on a central coordinator without transmitting raw private datasets."
+  },
+  {
+    "title": "Attention Is All You Need",
+    "authors": ["Ashish Vaswani", "Noam Shazeer", "Niki Parmar", "Jakob Uszkoreit", "Llion Jones"],
+    "year": 2017,
+    "doi": "10.48550/arXiv.1706.03762",
+    "abstract": "Sequence transduction models commonly rely on recurrent or convolutional architectures with attention mechanisms. A pure multi-head self-attention transformer architecture eliminates recurrence entirely, enabling parallelized sequence modeling and superior translation quality with reduced training time."
+  },
+  {
+    "title": "Deep Residual Learning for Image Recognition",
+    "authors": ["Kaiming He", "Xiangyu Zhang", "Shaoqing Ren", "Jian Sun"],
+    "year": 2016,
+    "doi": "10.1109/CVPR.2016.90",
+    "abstract": "Deeper neural networks become harder to optimize due to vanishing gradients and degradation. Reformulating layers as learning residual functions with identity shortcut connections eases optimization and enables very deep convolutional networks to achieve strong accuracy on visual recognition benchmarks."
+  },
+  {
+    "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "authors": ["Jacob Devlin", "Ming-Wei Chang", "Kenton Lee", "Kristina Toutanova"],
+    "year": 2019,
+    "doi": "10.18653/v1/N19-1423",
+    "abstract": "Pre-training deep bidirectional representations from unlabeled text by jointly conditioning on both left and right context across all layers allows a single additional output layer to be fine-tuned for question answering and language inference tasks."
+  },
+  {
+    "title": "Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks",
+    "authors": ["Nils Reimers", "Iryna Gurevych"],
+    "year": 2019,
+    "doi": "10.18653/v1/D19-1410",
+    "abstract": "Comparing sentence pairs with cross-encoders incurs prohibitive quadratic overhead. Siamese and triplet transformer network structures derive semantically meaningful fixed-size sentence embeddings that can be compared efficiently using cosine similarity."
+  },
+  {
+    "title": "Federated Optimization in Heterogeneous Networks",
+    "authors": ["Tian Li", "Anit Kumar Sahu", "Manzil Zaheer", "Maziar Sanjabi", "Ameet Talwalkar"],
+    "year": 2020,
+    "doi": "10.48550/arXiv.1812.06127",
+    "abstract": "Statistical and systems heterogeneity across edge devices causes local updates to diverge in federated learning. Adding a proximal regularization term to local objectives stabilizes convergence under non-independent and identically distributed client data."
+  },
+  {
+    "title": "Deep Learning with Differential Privacy",
+    "authors": ["Martin Abadi", "Andy Chu", "Ian Goodfellow", "H. Brendan McMahan", "Ilya Mironov"],
+    "year": 2016,
+    "doi": "10.1145/2976749.2978318",
+    "abstract": "Training neural networks on sensitive records risks memorizing individual examples. Clipping per-sample gradients and injecting calibrated Gaussian noise during stochastic gradient descent provides formal differential privacy guarantees tracked via a moments accountant."
+  },
+  {
+    "title": "IoT Network Intrusion Detection Using Lightweight Deep Autoencoders",
+    "authors": ["Yisroel Mirsky", "Tomer Doitshman", "Yuval Elovici", "Asaf Shabtai"],
+    "year": 2018,
+    "doi": "10.48550/arXiv.1802.09089",
+    "abstract": "Resource-constrained Internet of Things gateways require low-latency anomaly detection for packet streams. An ensemble of lightweight autoencoders trained online on benign traffic statistics detects zero-day botnet and spoofing attacks in real time."
+  },
+  {
+    "title": "Edge AI for Healthcare Telemetry: Low-Power TinyML Inference on Wearables",
+    "authors": ["Colby Banbury", "Vijay Janapa Reddi", "Max Lam", "William Fu", "Amin Fazel"],
+    "year": 2021,
+    "doi": "10.48550/arXiv.2003.04821",
+    "abstract": "Deploying quantized neural networks directly on microcontroller-class wearable sensors reduces wireless transmission energy and preserves patient privacy while maintaining clinically acceptable arrhythmia classification accuracy."
+  },
+  {
+    "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+    "authors": ["Patrick Lewis", "Ethan Perez", "Aleksandra Piktus", "Fabio Petroni", "Vladimir Karpukhin"],
+    "year": 2020,
+    "doi": "10.48550/arXiv.2005.11401",
+    "abstract": "Combining parametric sequence-to-sequence language models with a non-parametric dense vector index over external corpora grounds generated responses in verifiable passages and reduces factual hallucinations."
+  },
+  {
+    "title": "Graph Attention Networks",
+    "authors": ["Petar Velickovic", "Guillem Cucurull", "Arantxa Casanova", "Adriana Romero", "Yoshua Bengio"],
+    "year": 2018,
+    "doi": "10.48550/arXiv.1710.10903",
+    "abstract": "Masked self-attentional layers operating on graph-structured data assign learnable importance weights to neighboring nodes without requiring costly matrix inversions or prior knowledge of the global graph topology."
+  },
+  {
+    "title": "Denoising Diffusion Probabilistic Models",
+    "authors": ["Jonathan Ho", "Ajay Jain", "Pieter Abbeel"],
+    "year": 2020,
+    "doi": "10.48550/arXiv.2006.11239",
+    "abstract": "Parameterized Markov chains trained using variational inference learn to reverse a gradual Gaussian noising process, synthesizing high-fidelity images with competitive sample quality."
+  },
+  {
+    "title": "LoRA: Low-Rank Adaptation of Large Language Models",
+    "authors": ["Edward J. Hu", "Yelong Shen", "Phillip Wallis", "Zeyuan Allen-Zhu", "Yuanzhi Li"],
+    "year": 2021,
+    "doi": "10.48550/arXiv.2106.09685",
+    "abstract": "Freezing pretrained model weights and injecting trainable rank-decomposition matrices into transformer attention projections dramatically reduces trainable parameter counts and GPU memory consumption during downstream fine-tuning."
+  },
+  {
+    "title": "DetectGPT: Zero-Shot Machine-Generated Text Detection using Probability Curvature",
+    "authors": ["Eric Mitchell", "Yoonho Lee", "Alexander Khazatsky", "Christopher D. Manning", "Chelsea Finn"],
+    "year": 2023,
+    "doi": "10.48550/arXiv.2301.11305",
+    "abstract": "Machine-generated passages tend to occupy negative curvature regions of a language model's log-probability surface, enabling zero-shot detection by comparing passage log-likelihood against minor random perturbations."
+  },
+  {
+    "title": "Fairness and Bias Mitigation in Clinical Machine Learning Pipelines",
+    "authors": ["Ziad Obermeyer", "Brian Powers", "Christine Vogeli", "Sendhil Mullainathan"],
+    "year": 2019,
+    "doi": "10.1126/science.aax2342",
+    "abstract": "Predictive healthcare algorithms trained on historical billing costs rather than physiological illness severity systematically underestimate risk for underserved demographic cohorts unless label definitions are audited."
+  },
+  {
+    "title": "Blockchain-Enabled Secure Data Sharing in Industrial IoT Systems",
+    "authors": ["Hong-Ning Dai", "Zibin Zheng", "Yan Zhang"],
+    "year": 2019,
+    "doi": "10.1109/JIOT.2019.2930992",
+    "abstract": "Integrating permissioned distributed ledgers with edge computing nodes establishes tamper-evident provenance logs and decentralized access control for heterogeneous industrial sensor networks."
+  },
+  {
+    "title": "Adam: A Method for Stochastic Optimization",
+    "authors": ["Diederik P. Kingma", "Jimmy Ba"],
+    "year": 2015,
+    "doi": "10.48550/arXiv.1412.6980",
+    "abstract": "Adaptive moment estimation computes individual learning rates for each parameter from estimates of first and second moments of the gradients, offering computational efficiency and invariance to diagonal rescaling."
+  },
+  {
+    "title": "An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale",
+    "authors": ["Alexey Dosovitskiy", "Lucas Beyer", "Alexander Kolesnikov", "Dirk Weissenborn", "Neil Houlsby"],
+    "year": 2021,
+    "doi": "10.48550/arXiv.2010.11929",
+    "abstract": "Splitting images into fixed-size patches and feeding their linear embeddings as token sequences directly into a standard transformer encoder achieves competitive visual classification performance when pretrained on large datasets."
+  },
+  {
+    "title": "Contrastive Language-Image Pre-Training for Zero-Shot Visual Transfer",
+    "authors": ["Alec Radford", "Jong Wook Kim", "Chris Hallacy", "Aditya Ramesh", "Gabriel Goh"],
+    "year": 2021,
+    "doi": "10.48550/arXiv.2103.00020",
+    "abstract": "Jointly training an image encoder and text encoder on large-scale paired web captions using a symmetric contrastive loss enables zero-shot transfer to diverse downstream classification benchmarks."
+  },
+  {
+    "title": "Watermark-Based Provenance and Integrity Verification for Academic Text",
+    "authors": ["John Kirchenbauer", "Jonas Geiping", "Yuxin Wen", "Jonathan Katz", "Tom Goldstein"],
+    "year": 2023,
+    "doi": "10.48550/arXiv.2301.10226",
+    "abstract": "Partitioning vocabulary tokens into green and red lists seeded by preceding context allows statistical detection of synthetic text generation without degrading fluency or requiring access to model weights."
+  },
+  {
+    "title": "A Study of LoRa: Long Range & Low Power Networks for the Internet of Things",
+    "authors": ["Aloys Augustin", "Jiazi Yi", "Thomas Clausen", "William Mark Townsley"],
+    "year": 2016,
+    "doi": "10.3390/s16091466",
+    "abstract": "LoRa is a long-range, low-power wireless modulation technology designed for Internet of Things sensor networks operating in unlicensed sub-gigahertz bands. Field evaluations examine link budget, spreading factors, payload throughput, and energy consumption across urban and suburban deployments."
+  }
+]

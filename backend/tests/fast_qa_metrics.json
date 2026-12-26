@@ -1,0 +1,85 @@
+{
+  "scorecard": [
+    {
+      "case": "01_clean_ieee.pdf",
+      "runtime_s": 44.23,
+      "originality": "100.0%",
+      "ai_risk": "4.8%",
+      "citation_health": "100.0%",
+      "refs": "5/5",
+      "alerts": 0,
+      "pass": true,
+      "note": ""
+    },
+    {
+      "case": "02_clean_apa7.pdf",
+      "runtime_s": 17.13,
+      "originality": "100.0%",
+      "ai_risk": "N/A",
+      "citation_health": "37.5%",
+      "refs": "4/6",
+      "alerts": 2,
+      "pass": true,
+      "note": ""
+    },
+    {
+      "case": "03_high_plagiarism_ai.pdf",
+      "runtime_s": 25.17,
+      "originality": "71.9%",
+      "ai_risk": "91.2%",
+      "citation_health": "53.9%",
+      "refs": "1/2",
+      "alerts": 2,
+      "pass": true,
+      "note": ""
+    },
+    {
+      "case": "04_real_cs_venues.pdf",
+      "runtime_s": 9.1,
+      "originality": "N/A",
+      "ai_risk": "N/A",
+      "citation_health": "75.0%",
+      "refs": "3/4",
+      "alerts": 0,
+      "pass": true,
+      "note": ""
+    },
+    {
+      "case": "05_edge_minimal_and_corrupt.pdf",
+      "runtime_s": 2.04,
+      "originality": "N/A",
+      "ai_risk": "N/A",
+      "citation_health": "N/A",
+      "refs": "0/0",
+      "alerts": 0,
+      "pass": true,
+      "note": "Honest N/A states"
+    },
+    {
+      "case": "05b_corrupt.pdf",
+      "runtime_s": 1.05,
+      "originality": "N/A",
+      "ai_risk": "N/A",
+      "citation_health": "N/A",
+      "refs": "0/0",
+      "alerts": 0,
+      "pass": true,
+      "note": "HTTP 200 / status=failed"
+    }
+  ],
+  "determinism_02_clean_apa7": {
+    "run_1": {
+      "originality": 100.0,
+      "spans": 0,
+      "ai_risk": null,
+      "citation_health": 37.5
+    },
+    "run_2": {
+      "originality": 100.0,
+      "spans": 0,
+      "ai_risk": null,
+      "citation_health": 37.5
+    },
+    "identical": true
+  }
+}

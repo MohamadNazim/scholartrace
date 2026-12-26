@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@keyframes scanBeam {
+  0% {
+    top: 8%;
+    opacity: 0.25;
+  }
+  50% {
+    top: 84%;
+    opacity: 0.95;
+  }
+  100% {
+    top: 8%;
+    opacity: 0.25;
+  }
+}
+
+.animate-scan-beam {
+  animation: scanBeam 2.2s ease-in-out infinite;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+}

@@ -1,0 +1,209 @@
+{
+  "scorecard": [
+    {
+      "case": "01_clean_ieee_two_col.pdf",
+      "words": 586,
+      "runtime_s": 98.35,
+      "originality": 100.0,
+      "ai_risk": 4.8,
+      "citation_health": 40.0,
+      "refs": "1/5",
+      "alerts": 0,
+      "masking": "2/0/0/0",
+      "pass": true,
+      "note": ""
+    },
+    {
+      "case": "02_clean_apa7_complex.pdf",
+      "words": 50,
+      "runtime_s": 3.35,
+      "originality": 100.0,
+      "ai_risk": null,
+      "citation_health": 37.5,
+      "refs": "4/6",
+      "alerts": 2,
+      "masking": "0/0/0/0",
+      "pass": true,
+      "note": ""
+    },
+    {
+      "case": "03_high_plagiarism_verbatim.pdf",
+      "words": 132,
+      "runtime_s": 26.95,
+      "originality": 22.0,
+      "ai_risk": 68.2,
+      "citation_health": 100.0,
+      "refs": "3/3",
+      "alerts": 0,
+      "masking": "0/0/0/0",
+      "pass": true,
+      "note": ""
+    },
+    {
+      "case": "04_full_ai_generated.pdf",
+      "words": 324,
+      "runtime_s": 8.2,
+      "originality": 100.0,
+      "ai_risk": 95.0,
+      "citation_health": null,
+      "refs": "0/0",
+      "alerts": 0,
+      "masking": "0/0/0/0",
+      "pass": true,
+      "note": ""
+    },
+    {
+      "case": "05_mixed_human_plus_ai_section.pdf",
+      "words": 807,
+      "runtime_s": 110.97,
+      "originality": 100.0,
+      "ai_risk": 25.5,
+      "citation_health": null,
+      "refs": "0/0",
+      "alerts": 0,
+      "masking": "0/0/0/0",
+      "pass": true,
+      "note": ""
+    },
+    {
+      "case": "06_ghost_and_real_venue_citations.pdf",
+      "words": 42,
+      "runtime_s": 5.74,
+      "originality": null,
+      "ai_risk": null,
+      "citation_health": 52.8,
+      "refs": "4/6",
+      "alerts": 4,
+      "masking": "0/0/0/0",
+      "pass": true,
+      "note": ""
+    },
+    {
+      "case": "07_self_match_published.pdf",
+      "words": 153,
+      "runtime_s": 27.62,
+      "originality": 76.4,
+      "ai_risk": 6.0,
+      "citation_health": null,
+      "refs": "0/0",
+      "alerts": 0,
+      "masking": "0/0/0/0",
+      "pass": true,
+      "note": ""
+    },
+    {
+      "case": "08_arxiv_stamp_tables_figures.pdf",
+      "words": 169,
+      "runtime_s": 15.49,
+      "originality": 100.0,
+      "ai_risk": 6.0,
+      "citation_health": null,
+      "refs": "0/0",
+      "alerts": 0,
+      "masking": "1/1/1/1",
+      "pass": true,
+      "note": ""
+    },
+    {
+      "case": "09_edge_minimal.pdf",
+      "words": 22,
+      "runtime_s": 1.7,
+      "originality": null,
+      "ai_risk": null,
+      "citation_health": null,
+      "refs": "0/0",
+      "alerts": 0,
+      "masking": "0/0/0/0",
+      "pass": true,
+      "note": "Honest N/A states"
+    },
+    {
+      "case": "09b_corrupt.pdf",
+      "words": 0,
+      "runtime_s": 1.72,
+      "originality": "N/A",
+      "ai_risk": "N/A",
+      "citation_health": "N/A",
+      "refs": "0/0",
+      "alerts": 0,
+      "masking": "0/0/0/0",
+      "pass": true,
+      "note": "Clean failure, no traceback"
+    },
+    {
+      "case": "09c_not_a_pdf.txt",
+      "words": 0,
+      "runtime_s": 0.05,
+      "originality": "N/A",
+      "ai_risk": "N/A",
+      "citation_health": "N/A",
+      "refs": "0/0",
+      "alerts": 0,
+      "masking": "0/0/0/0",
+      "pass": true,
+      "note": "400 rejected cleanly"
+    },
+    {
+      "case": "10_long_stress_30pages.pdf",
+      "words": 12755,
+      "runtime_s": 197.13,
+      "originality": 100.0,
+      "ai_risk": 14.5,
+      "citation_health": 0.0,
+      "refs": "0/42",
+      "alerts": 56,
+      "masking": "0/0/0/0",
+      "pass": true,
+      "note": "max_poll=225.2ms"
+    }
+  ],
+  "determinism": {
+    "02_clean_apa7_complex.pdf": [
+      {
+        "run": 1,
+        "originality": 100.0,
+        "spans": 0,
+        "ai_risk": null,
+        "citation_health": 37.5
+      },
+      {
+        "run": 2,
+        "originality": 100.0,
+        "spans": 0,
+        "ai_risk": null,
+        "citation_health": 37.5
+      },
+      {
+        "run": 3,
+        "originality": 100.0,
+        "spans": 0,
+        "ai_risk": null,
+        "citation_health": 37.5
+      }
+    ],
+    "03_high_plagiarism_verbatim.pdf": [
+      {
+        "run": 1,
+        "originality": 22.0,
+        "spans": 6,
+        "ai_risk": 68.2,
+        "citation_health": 100.0
+      },
+      {
+        "run": 2,
+        "originality": 22.0,
+        "spans": 6,
+        "ai_risk": 68.2,
+        "citation_health": 100.0
+      },
+      {
+        "run": 3,
+        "originality": 22.0,
+        "spans": 6,
+        "ai_risk": 68.2,
+        "citation_health": 100.0
+      }
+    ]
+  },
+  "max_poll_ms": 225.2
+}
