@@ -149,7 +149,7 @@ async def _run_audit_pipeline(
                 plag_res, p_s = await _timed_stage(
                     detect_plagiarism,
                     ([], None, True),
-                    30.0,
+                    45.0,
                     parsed.sections,
                     use_network=True,
                     progress_callback=_plag_progress,

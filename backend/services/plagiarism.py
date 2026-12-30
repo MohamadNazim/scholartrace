@@ -630,9 +630,9 @@ def _sentence_similarity_matrix(paper_sents: List[str], cand_sents: List[str]) -
     if not paper_sents or not cand_sents:
         return np.zeros((len(paper_sents), len(cand_sents)), dtype=float)
     embedder = _get_embedder()
-    if embedder is not None and len(paper_sents) <= 75 and len(cand_sents) <= 220:
-        p_emb = embedder.encode(paper_sents, normalize_embeddings=True, show_progress_bar=False)
-        c_emb = embedder.encode(cand_sents, normalize_embeddings=True, show_progress_bar=False)
+    if embedder is not None and len(paper_sents) <= 35 and len(cand_sents) <= 100:
+        p_emb = embedder.encode(paper_sents, batch_size=32, normalize_embeddings=True, show_progress_bar=False)
+        c_emb = embedder.encode(cand_sents, batch_size=32, normalize_embeddings=True, show_progress_bar=False)
         return np.clip(np.matmul(p_emb, c_emb.T), 0.0, 1.0)
 
     from sklearn.feature_extraction.text import TfidfVectorizer
@@ -642,11 +642,11 @@ def _sentence_similarity_matrix(paper_sents: List[str], cand_sents: List[str]) -
     mat = vec.fit_transform(paper_sents + cand_sents)
     tfidf_sim = np.clip(cosine_similarity(mat[: len(paper_sents)], mat[len(paper_sents) :]), 0.0, 1.0)
     if embedder is not None and len(paper_sents) > 0 and len(cand_sents) > 0:
-        # Embed evenly spaced paper sentences and top-candidate pool within <= 3s CPU budget
-        p_idx = sorted({round(i * (len(paper_sents) - 1) / min(59, len(paper_sents) - 1)) for i in range(min(60, len(paper_sents)))})
-        c_idx = sorted({round(i * (len(cand_sents) - 1) / min(179, len(cand_sents) - 1)) for i in range(min(180, len(cand_sents)))})
-        p_emb = embedder.encode([paper_sents[i] for i in p_idx], normalize_embeddings=True, show_progress_bar=False)
-        c_emb = embedder.encode([cand_sents[i] for i in c_idx], normalize_embeddings=True, show_progress_bar=False)
+        # Embed evenly spaced paper sentences and top-candidate pool within <= 6s Railway CPU budget
+        p_idx = sorted({round(i * (len(paper_sents) - 1) / min(34, len(paper_sents) - 1)) for i in range(min(35, len(paper_sents)))}) if len(paper_sents) > 1 else [0]
+        c_idx = sorted({round(i * (len(cand_sents) - 1) / min(99, len(cand_sents) - 1)) for i in range(min(100, len(cand_sents)))}) if len(cand_sents) > 1 else [0]
+        p_emb = embedder.encode([paper_sents[i] for i in p_idx], batch_size=32, normalize_embeddings=True, show_progress_bar=False)
+        c_emb = embedder.encode([cand_sents[i] for i in c_idx], batch_size=32, normalize_embeddings=True, show_progress_bar=False)
         sub_sim = np.clip(np.matmul(p_emb, c_emb.T), 0.0, 1.0)
         for ii, pi in enumerate(p_idx):
             for jj, cj in enumerate(c_idx):
@@ -782,7 +782,7 @@ def detect_plagiarism(
                 live_docs, offline_used = _run_async(
                     lambda: asyncio.wait_for(
                         _multi_source_retrieve_async(queries, active_db, progress_callback),
-                        timeout=12.0,
+                        timeout=9.0,
                     )
                 )
             except (asyncio.TimeoutError, TimeoutError):
