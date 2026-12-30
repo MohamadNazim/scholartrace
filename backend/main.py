@@ -371,6 +371,7 @@ def _log_startup_status() -> None:
     threading.Thread(target=_prewarm_models, daemon=True).start()
 
 
+@app.get("/health")
 @app.get("/api/health")
 def health() -> Dict[str, object]:
     active, _ = get_semantic_judge_status()
