@@ -46,7 +46,8 @@ def _get_embedder():
     try:
         from sentence_transformers import SentenceTransformer
 
-        hf_hub = Path.home() / ".cache" / "huggingface" / "hub"
+        hf_root = Path(os.getenv("HF_HOME") or (Path.home() / ".cache" / "huggingface"))
+        hf_hub = hf_root / "hub"
         for model_name in ("BAAI/bge-base-en-v1.5", "sentence-transformers/all-MiniLM-L6-v2"):
             folder = hf_hub / f"models--{model_name.replace('/', '--')}"
             if folder.exists():

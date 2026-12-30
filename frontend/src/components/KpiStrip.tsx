@@ -23,7 +23,8 @@ export default function KpiStrip({
   excludedSources,
   onToggleExcludeSource,
 }: KpiStripProps) {
-  const insufficientText = report.total_words < 50 || report.originality_score === null;
+  const insufficientText = report.total_words < 50;
+  const originalityUnavailable = insufficientText || report.originality_score === null;
 
   const activeMatches = report.plagiarism_matches.filter((m) => {
     const srcKey = (m.source_doi || m.source_title).toLowerCase();
@@ -61,7 +62,7 @@ export default function KpiStrip({
       ? Number(Math.max(0, 100 - (activeFlaggedWords / bodyWords) * 100).toFixed(1))
       : report.originality_score ?? 0;
 
-  const displayedOriginality = insufficientText
+  const displayedOriginality = originalityUnavailable
     ? null
     : maskingEnabled
     ? baseOriginality
@@ -98,8 +99,10 @@ export default function KpiStrip({
     ai.ai_risk_score === null;
 
   const aiScoreNum = ai.ai_risk_score ?? 0;
-  const aiLabel = aiUnavailable
+  const aiLabel = insufficientText
     ? "Insufficient Text"
+    : aiUnavailable
+    ? "Temporarily unavailable — retry"
     : ai.ai_status === "short_text_low_confidence"
     ? "Short Text (Lower Conf.)"
     : ai.verdict_label
@@ -138,7 +141,7 @@ export default function KpiStrip({
               {displayedOriginality}%
             </span>
           )}
-          {!insufficientText &&
+          {!originalityUnavailable &&
             !maskingEnabled &&
             report.masking_stats.unmasked_penalty_delta > 0 && (
               <span className="rounded bg-red-50 px-1.5 py-0.5 font-mono text-xs font-medium text-[#DC2626]">
@@ -150,13 +153,15 @@ export default function KpiStrip({
           <p className="text-xs text-[#475569]">
             {insufficientText
               ? "Insufficient prose (< 50 words) for similarity audit"
+              : originalityUnavailable
+              ? "Temporarily unavailable — retry"
               : `${activeMatches.length} flagged span${
                   activeMatches.length === 1 ? "" : "s"
                 } (${resolvedCount} resolved${
                   excludedSources.size > 0 ? `, ${excludedSources.size} source excluded` : ""
                 })`}
           </p>
-          {!insufficientText && selfMatchKeys.length > 0 && onToggleExcludeSource && (
+          {!originalityUnavailable && selfMatchKeys.length > 0 && onToggleExcludeSource && (
             <button
               type="button"
               onClick={() => {
@@ -255,8 +260,10 @@ export default function KpiStrip({
             </span>
           )}
           <span className="font-mono text-xs text-[#475569]">
-            {citationsUnavailable
+            {insufficientText
               ? "0 citations"
+              : citationsUnavailable
+              ? "Temporarily unavailable — retry"
               : `${verifiedScholarly}/${checkedScholarly} verified${
                   rateLimitedScholarly > 0 ? ` · ${rateLimitedScholarly} rate-limited` : ""
                 }${nonDoiCount > 0 ? ` · ${nonDoiCount} web/legal` : ""}`}

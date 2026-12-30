@@ -149,7 +149,7 @@ async def _run_audit_pipeline(
                 plag_res, p_s = await _timed_stage(
                     detect_plagiarism,
                     ([], None, True),
-                    20.0,
+                    30.0,
                     parsed.sections,
                     use_network=True,
                     progress_callback=_plag_progress,
@@ -161,7 +161,7 @@ async def _run_audit_pipeline(
                         ai_risk_score=None,
                         trigger_reason="Stylometry timed out under load.",
                     ),
-                    15.0,
+                    20.0,
                     parsed.sections,
                 )
                 return (plag_res, p_s), (ai_res, a_s)
