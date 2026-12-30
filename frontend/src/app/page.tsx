@@ -21,7 +21,7 @@ import type {
   ReplacementSuggestion,
 } from "@/types/audit";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://127.0.0.1:8000";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 const SCAN_STEPS = [
   { threshold: 15, label: "Parsing manuscript structure & equations" },
@@ -184,26 +184,26 @@ export default function HomePage() {
   const isScanning = jobStatus?.status === "running";
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+    <div className="min-h-screen overflow-x-hidden bg-[#F8FAFC] text-[#0F172A]">
       {/* Top Navbar */}
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between px-6 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1D4ED8] text-white">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-3 sm:flex-nowrap sm:px-6 sm:py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#1D4ED8] text-white">
               <Shield className="h-4 w-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h1 className="text-base font-bold tracking-tight text-[#0F172A]">
                 ScholarTrace
               </h1>
-              <p className="text-[11px] text-[#475569]">
+              <p className="truncate text-[11px] text-[#475569]">
                 Research Paper Integrity &amp; Citation Auditor
               </p>
             </div>
           </div>
 
           {report && (
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
               <span className="hidden font-mono text-xs text-[#475569] sm:inline">
                 {report.filename} &middot; {report.total_words} words
               </span>
@@ -211,7 +211,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleReset}
-                className="no-print inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-[#475569] hover:bg-slate-50 hover:text-[#0F172A]"
+                className="no-print inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#475569] hover:bg-slate-50 hover:text-[#0F172A] sm:px-3"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 New Scan
@@ -221,7 +221,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] px-6 py-6">
+      <main className="mx-auto max-w-[1440px] px-4 py-4 sm:px-6 sm:py-6">
         {/* Upload / Start View */}
         {!report && !isScanning && (
           <div className="mx-auto max-w-3xl space-y-6 py-6">
@@ -277,21 +277,26 @@ export default function HomePage() {
               </div>
 
               {inputMode === "pdf" ? (
-                <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-[#F8FAFC] p-10 text-center transition hover:border-[#1D4ED8]">
-                  <FileUp className="h-8 w-8 text-[#1D4ED8]" />
-                  <span className="mt-2 text-sm font-semibold text-[#0F172A]">
-                    {selectedFile ? selectedFile.name : "Drop your PDF here or click to browse"}
-                  </span>
-                  <span className="mt-1 text-xs text-[#475569]">
-                    Auto-detects IEEE &amp; APA 7th formatting across 2-column and single-column PDFs
-                  </span>
-                  <input
-                    type="file"
-                    accept="application/pdf"
-                    className="hidden"
-                    onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                  />
-                </label>
+                <div>
+                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-[#F8FAFC] p-10 text-center transition hover:border-[#1D4ED8]">
+                    <FileUp className="h-8 w-8 text-[#1D4ED8]" />
+                    <span className="mt-2 text-sm font-semibold text-[#0F172A]">
+                      {selectedFile ? selectedFile.name : "Drop your PDF or DOCX here or click to browse"}
+                    </span>
+                    <span className="mt-1 text-xs text-[#475569]">
+                      Supports PDF &amp; DOCX (up to 15 MB, 65 pages) · Auto-detects IEEE &amp; APA 7th formatting
+                    </span>
+                    <input
+                      type="file"
+                      accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                      className="hidden"
+                      onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                  <p className="mt-2 text-center text-[11px] text-[#64748B]">
+                    Processed in memory · Manuscripts are never stored, shared, or indexed. Checks open-access scholarly literature &amp; metadata.
+                  </p>
+                </div>
               ) : (
                 <textarea
                   rows={9}
@@ -367,6 +372,16 @@ export default function HomePage() {
                 <h3 className="mt-5 text-base font-bold text-[#0F172A]">
                   Auditing Manuscript Integrity
                 </h3>
+                {jobStatus.queue_position && jobStatus.queue_position > 0 ? (
+                  <div className="mt-2 inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-[#B45309]">
+                    <span>
+                      Queued (#{jobStatus.queue_position}) — starting shortly
+                      {jobStatus.estimated_wait_seconds
+                        ? ` (~${jobStatus.estimated_wait_seconds}s)`
+                        : ""}
+                    </span>
+                  </div>
+                ) : null}
                 <p className="mt-1 text-xs text-[#475569]">{jobStatus.stage}</p>
               </div>
 

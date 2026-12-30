@@ -107,13 +107,16 @@ class ReferenceEntry(BaseModel):
     extracted_authors: List[str] = Field(default_factory=list)
     extracted_year: Optional[int] = None
     source_category: Literal["scholarly", "non_doi_source", "book_or_chapter", "software_or_dataset"] = "scholarly"
-    status: Literal["verified", "mismatch", "ghost", "non_doi_source", "book_or_chapter", "software_or_dataset"]
+    status: Literal["verified", "mismatch", "ghost", "non_doi_source", "book_or_chapter", "software_or_dataset", "unverified_rate_limited", "unverified_timeout"]
     status_reason: str = ""
     style_errors: List[str] = Field(default_factory=list)
     verified_title: Optional[str] = None
     verified_authors: List[str] = Field(default_factory=list)
     verified_year: Optional[int] = None
     verified_url: Optional[str] = None
+    corrected_apa: Optional[str] = None
+    corrected_ieee: Optional[str] = None
+    bibtex: Optional[str] = None
     replacement_suggestions: List[ReplacementSuggestion] = Field(default_factory=list)
     replaced_with_doi: Optional[str] = None
 
@@ -145,6 +148,7 @@ class SectionStyleMetric(BaseModel):
     lexical_diversity: float
     z_perplexity: float = 0.0
     z_burstiness: float = 0.0
+    neural_prob: Optional[float] = None
     flagged_drift: bool = False
     reason: Optional[str] = None
 
@@ -165,6 +169,9 @@ class AIStylometryResult(BaseModel):
         "fallback_heuristic",
     ]
     ai_risk_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    verdict_label: str = "Consistent Voice"
+    peak_section_ai: Optional[float] = None
+    intra_document_voice_drift: bool = False
     trigger_reason: str = "Normal human-like variance"
     paper_wide_ai_risk: bool = False
     drift_detected: bool = False
@@ -193,15 +200,35 @@ class AgentLayerResult(BaseModel):
     analyses: List[AgentSpanAnalysis] = Field(default_factory=list)
 
 
+class MissingElementItem(BaseModel):
+    element: str
+    status: Literal["present", "missing", "optional_missing"]
+    severity: Literal["critical", "warning", "info"] = "info"
+    detail: str
+
+
+class LayoutIssueItem(BaseModel):
+    id: str
+    severity: Literal["critical", "warning", "info"]
+    category: str
+    page: Optional[int] = None
+    title: str
+    detail: str
+    snippet: Optional[str] = None
+    fix: str
+
+
 class AuditReport(BaseModel):
     job_id: str
     filename: str
     citation_style: Literal["ieee", "apa7"]
-    detected_style: Literal["IEEE", "APA 7th"] = "IEEE"
+    detected_style: Literal["IEEE", "APA 7th", "Author-Year (Conference)"] = "IEEE"
     originality_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    raw_originality_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
     unmasked_originality_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
     ai_risk_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
     citation_health_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    readiness_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
     scanned_pdf_detected: bool = False
     ocr_applied: bool = False
     two_column_detected: bool = False
@@ -213,10 +240,13 @@ class AuditReport(BaseModel):
     plagiarism_matches: List[PlagiarismMatch] = Field(default_factory=list)
     references: List[ReferenceEntry] = Field(default_factory=list)
     citation_issues: List[CitationIssue] = Field(default_factory=list)
+    missing_elements: List[MissingElementItem] = Field(default_factory=list)
+    layout_issues: List[LayoutIssueItem] = Field(default_factory=list)
     ai_stylometry: AIStylometryResult
     agent_layer: AgentLayerResult
     raw_text: str = ""
     warnings: List[str] = Field(default_factory=list)
+    stage_timings: Optional[Dict[str, float]] = None
 
 
 class JobStatusResponse(BaseModel):
@@ -224,6 +254,8 @@ class JobStatusResponse(BaseModel):
     status: Literal["running", "completed", "failed"]
     progress: int = Field(ge=0, le=100)
     stage: str
+    queue_position: Optional[int] = None
+    estimated_wait_seconds: Optional[int] = None
     error: Optional[str] = None
     result: Optional[AuditReport] = None
 

@@ -247,6 +247,9 @@ def extract_with_grobid(
     """
     if not pdf_bytes:
         return None
+    if len(pdf_bytes) > 1_500_000:
+        return None
+
     active_db = db or cache_db
     pdf_hash = hashlib.sha256(pdf_bytes).hexdigest()
     cache_key = f"grobid_tei_v1::{pdf_hash}"
@@ -258,7 +261,7 @@ def extract_with_grobid(
     base_url = (grobid_url or os.getenv("GROBID_URL") or "https://kermitt2-grobid.hf.space").rstrip("/")
     endpoint = f"{base_url}/api/processFulltextDocument"
 
-    grobid_timeout = httpx.Timeout(connect=5.0, read=15.0, write=10.0, pool=5.0)
+    grobid_timeout = httpx.Timeout(connect=4.0, read=8.0, write=8.0, pool=4.0)
     try:
         with httpx.Client(timeout=grobid_timeout) as client:
             resp = client.post(

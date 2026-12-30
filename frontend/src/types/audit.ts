@@ -72,13 +72,16 @@ export interface ReferenceEntry {
   extracted_authors: string[];
   extracted_year?: number | null;
   source_category?: "scholarly" | "non_doi_source" | "book_or_chapter" | "software_or_dataset";
-  status: "verified" | "mismatch" | "ghost" | "non_doi_source" | "book_or_chapter" | "software_or_dataset";
+  status: "verified" | "mismatch" | "ghost" | "non_doi_source" | "book_or_chapter" | "software_or_dataset" | "unverified_rate_limited" | "unverified_timeout";
   status_reason: string;
   style_errors: string[];
   verified_title?: string | null;
   verified_authors: string[];
   verified_year?: number | null;
   verified_url?: string | null;
+  corrected_apa?: string | null;
+  corrected_ieee?: string | null;
+  bibtex?: string | null;
   replacement_suggestions: ReplacementSuggestion[];
   replaced_with_doi?: string | null;
 }
@@ -123,6 +126,9 @@ export interface AIStylometryResult {
     | "skipped_short_text"
     | "fallback_heuristic";
   ai_risk_score: number | null;
+  verdict_label?: string;
+  peak_section_ai?: number | null;
+  intra_document_voice_drift?: boolean;
   trigger_reason: string;
   paper_wide_ai_risk: boolean;
   drift_detected: boolean;
@@ -151,15 +157,35 @@ export interface AgentLayerResult {
   analyses: AgentSpanAnalysis[];
 }
 
+export interface MissingElementItem {
+  element: string;
+  status: "present" | "missing" | "optional_missing";
+  severity: "critical" | "warning" | "info";
+  detail: string;
+}
+
+export interface LayoutIssueItem {
+  id: string;
+  severity: "critical" | "warning" | "info";
+  category: string;
+  page?: number | null;
+  title: string;
+  detail: string;
+  snippet?: string | null;
+  fix: string;
+}
+
 export interface AuditReport {
   job_id: string;
   filename: string;
   citation_style: "ieee" | "apa7";
-  detected_style?: "IEEE" | "APA 7th";
+  detected_style?: "IEEE" | "APA 7th" | "Author-Year (Conference)";
   originality_score: number | null;
+  raw_originality_score?: number | null;
   unmasked_originality_score: number | null;
   ai_risk_score: number | null;
   citation_health_score: number | null;
+  readiness_score?: number | null;
   scanned_pdf_detected: boolean;
   ocr_applied?: boolean;
   two_column_detected: boolean;
@@ -170,6 +196,8 @@ export interface AuditReport {
   plagiarism_matches: PlagiarismMatch[];
   references: ReferenceEntry[];
   citation_issues: CitationIssue[];
+  missing_elements?: MissingElementItem[];
+  layout_issues?: LayoutIssueItem[];
   ai_stylometry: AIStylometryResult;
   agent_layer: AgentLayerResult;
   raw_text: string;
@@ -181,6 +209,8 @@ export interface JobStatusResponse {
   status: "running" | "completed" | "failed";
   progress: number;
   stage: string;
+  queue_position?: number | null;
+  estimated_wait_seconds?: number | null;
   error?: string | null;
   result?: AuditReport | null;
 }

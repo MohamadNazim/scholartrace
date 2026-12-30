@@ -1,11 +1,16 @@
 # Environment & Secrets
 .env
+.env*
+!.env.example
+!backend/.env.example
 backend/.env
 frontend/.env.local
 
 # Python
 .venv/
+backend/.venv/
 venv/
+**/__pycache__/
 __pycache__/
 *.pyc
 *.pyo
@@ -14,15 +19,19 @@ __pycache__/
 
 # Databases & Uploads
 *.db
+*.db-wal
+*.db-shm
 *.sqlite3
-backend/scholartrace_cache.db
+backend/scholartrace_cache.db*
 backend/uploads/
+tmp/
 
 # Node / Next.js
 node_modules/
 frontend/node_modules/
 frontend/.next/
 frontend/out/
+*.tsbuildinfo
 
 # Logs & OS
 *.log

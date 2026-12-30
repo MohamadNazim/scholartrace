@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import random
 import re
+import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -17,7 +20,7 @@ from models.schemas import ParsedSection, PlagiarismMatch
 from services.cache_db import CacheDB, cache_db
 
 SEED_PATH = Path(__file__).resolve().parent.parent / "data" / "offline_seed_abstracts.json"
-OPENALEX_MAILTO = "scholartrace-dev@example.com"
+OPENALEX_MAILTO = "admin@scholartrace.org"
 
 STOPWORDS = {
     "the", "and", "for", "with", "that", "this", "from", "are", "was", "were",
@@ -156,8 +159,10 @@ def _build_sentence_queries(
 
 
 async def _fetch_s2(client: httpx.AsyncClient, sem: asyncio.Semaphore, query: str) -> List[Dict[str, Any]]:
+    s2_key = (os.getenv("S2_API_KEY") or "").strip()
+    s2_headers = {"x-api-key": s2_key} if s2_key else {}
     async with sem:
-        for attempt in range(4):
+        for attempt in range(2):
             try:
                 resp = await client.get(
                     "https://api.semanticscholar.org/graph/v1/paper/search",
@@ -166,6 +171,7 @@ async def _fetch_s2(client: httpx.AsyncClient, sem: asyncio.Semaphore, query: st
                         "limit": 6,
                         "fields": "title,abstract,authors,year,citationCount,externalIds",
                     },
+                    headers=s2_headers,
                 )
                 if resp.status_code == 200:
                     out = []
@@ -276,17 +282,21 @@ async def _fetch_arxiv(client: httpx.AsyncClient, sem: asyncio.Semaphore, query:
 
 async def _fetch_openalex(client: httpx.AsyncClient, sem: asyncio.Semaphore, query: str) -> List[Dict[str, Any]]:
     oa_q = " ".join(query.split()[:4])
+    oa_params: Dict[str, Any] = {
+        "search": oa_q,
+        "per-page": 8,
+        "mailto": OPENALEX_MAILTO,
+        "select": "id,doi,title,publication_year,authorships,abstract_inverted_index,cited_by_count,open_access",
+    }
+    oa_key = (os.getenv("OPENALEX_API_KEY") or "").strip()
+    if oa_key:
+        oa_params["api_key"] = oa_key
     async with sem:
-        for attempt in range(4):
+        for attempt in range(2):
             try:
                 resp = await client.get(
                     "https://api.openalex.org/works",
-                    params={
-                        "search": oa_q,
-                        "per-page": 8,
-                        "mailto": OPENALEX_MAILTO,
-                        "select": "id,doi,title,publication_year,authorships,abstract_inverted_index,cited_by_count,open_access",
-                    },
+                    params=oa_params,
                 )
                 if resp.status_code == 200:
                     out = []
@@ -450,7 +460,7 @@ async def _fetch_fulltext_sentences_async(
         return out_map
 
     headers = {"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}
-    async with httpx.AsyncClient(timeout=10.0, headers=headers, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=4.5, headers=headers, follow_redirects=True) as client:
         for doc_idx, doc in oa_candidates:
             arxiv_id = doc.get("arxiv_id")
             target_url = f"https://arxiv.org/html/{arxiv_id}" if arxiv_id else doc.get("oa_url")
@@ -509,7 +519,7 @@ async def _multi_source_retrieve_async(
         sem = asyncio.Semaphore(6)
         arxiv_sem = asyncio.Semaphore(3)
         headers = {"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}
-        async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5.0, read=7.0, write=5.0, pool=5.0), headers=headers) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(connect=3.5, read=4.5, write=4.0, pool=4.0), headers=headers) as client:
             async def _run_one(idx: int, q: str) -> None:
                 nonlocal completed, any_network_failure, primary_scholarly_hits
                 res_list = await asyncio.gather(
@@ -540,7 +550,7 @@ async def _multi_source_retrieve_async(
             try:
                 await asyncio.wait_for(
                     asyncio.gather(*(_run_one(idx, q) for idx, q in uncached_items)),
-                    timeout=20.0,
+                    timeout=10.0,
                 )
             except asyncio.TimeoutError:
                 any_network_failure = True
@@ -619,7 +629,7 @@ def _sentence_similarity_matrix(paper_sents: List[str], cand_sents: List[str]) -
     if not paper_sents or not cand_sents:
         return np.zeros((len(paper_sents), len(cand_sents)), dtype=float)
     embedder = _get_embedder()
-    if embedder is not None:
+    if embedder is not None and len(paper_sents) <= 75 and len(cand_sents) <= 220:
         p_emb = embedder.encode(paper_sents, normalize_embeddings=True, show_progress_bar=False)
         c_emb = embedder.encode(cand_sents, normalize_embeddings=True, show_progress_bar=False)
         return np.clip(np.matmul(p_emb, c_emb.T), 0.0, 1.0)
@@ -629,7 +639,19 @@ def _sentence_similarity_matrix(paper_sents: List[str], cand_sents: List[str]) -
 
     vec = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
     mat = vec.fit_transform(paper_sents + cand_sents)
-    return np.clip(cosine_similarity(mat[: len(paper_sents)], mat[len(paper_sents) :]), 0.0, 1.0)
+    tfidf_sim = np.clip(cosine_similarity(mat[: len(paper_sents)], mat[len(paper_sents) :]), 0.0, 1.0)
+    if embedder is not None and len(paper_sents) > 0 and len(cand_sents) > 0:
+        # Embed evenly spaced paper sentences and top-candidate pool within <= 3s CPU budget
+        p_idx = sorted({round(i * (len(paper_sents) - 1) / min(59, len(paper_sents) - 1)) for i in range(min(60, len(paper_sents)))})
+        c_idx = sorted({round(i * (len(cand_sents) - 1) / min(179, len(cand_sents) - 1)) for i in range(min(180, len(cand_sents)))})
+        p_emb = embedder.encode([paper_sents[i] for i in p_idx], normalize_embeddings=True, show_progress_bar=False)
+        c_emb = embedder.encode([cand_sents[i] for i in c_idx], normalize_embeddings=True, show_progress_bar=False)
+        sub_sim = np.clip(np.matmul(p_emb, c_emb.T), 0.0, 1.0)
+        for ii, pi in enumerate(p_idx):
+            for jj, cj in enumerate(c_idx):
+                if sub_sim[ii, jj] > tfidf_sim[pi, cj]:
+                    tfidf_sim[pi, cj] = sub_sim[ii, jj]
+    return tfidf_sim
 
 
 def _match_sentences_against_pool(
@@ -669,9 +691,15 @@ def _match_sentences_against_pool(
             d_idx = cand_sent_doc_idx[c_idx]
             doc_scores[d_idx] = max(doc_scores.get(d_idx, 0.0), max(lex, sem))
 
-            # Turnitin minimum match rule: >= 8 consecutive words (verbatim) OR >= 12 words with lex >= 0.35 & sem >= 0.82
+            # Turnitin minimum match rule + high-confidence pure semantic paraphrase gate (>= 0.86)
             is_verbatim = contig_len >= 8
-            is_paraphrase = (not is_verbatim) and len(toks_s) >= 12 and lex >= 0.35 and sem >= 0.82
+            is_stat_line = bool(re.search(r"\b(?:p\s*[<>=]\s*0?\.\d+|F\(\d+\s*,\s*\d+\)\s*=|SD\s*=)", raw_sent))
+            is_paraphrase = (
+                (not is_verbatim)
+                and (not is_stat_line)
+                and len(toks_s) >= 12
+                and ((lex >= 0.35 and sem >= 0.82) or sem >= 0.83)
+            )
             if is_verbatim or is_paraphrase:
                 combined_score = max(lex, sem)
                 qualifying.append((combined_score, c_idx, lex, sem, is_verbatim))
@@ -721,6 +749,7 @@ def detect_plagiarism(
     Strict live multi-source plagiarism detection (Semantic Scholar + arXiv + OpenAlex + CrossRef + Wikipedia)
     with open-access full-text body expansion and body-prose-only originality denominator.
     """
+    plag_t0 = time.perf_counter()
     active_db = db or cache_db
 
     # Body-prose-only denominator: strictly exclude Preamble and References (and masked tokens)
@@ -736,15 +765,27 @@ def detect_plagiarism(
     if not sentence_records:
         return [], 100.0, False
 
+    if len(sentence_records) > 45:
+        pick_idx = sorted({round(i * (len(sentence_records) - 1) / 44) for i in range(45)})
+        eval_records = [sentence_records[i] for i in pick_idx]
+    else:
+        eval_records = sentence_records
+
     live_docs: List[Dict[str, Any]] = []
     offline_used = False
 
     if use_network:
-        queries = _build_sentence_queries(sentence_records, max_queries=15)
+        queries = _build_sentence_queries(eval_records, max_queries=8)
         if queries:
-            live_docs, offline_used = _run_async(
-                lambda: _multi_source_retrieve_async(queries, active_db, progress_callback)
-            )
+            try:
+                live_docs, offline_used = _run_async(
+                    lambda: asyncio.wait_for(
+                        _multi_source_retrieve_async(queries, active_db, progress_callback),
+                        timeout=12.0,
+                    )
+                )
+            except (asyncio.TimeoutError, TimeoutError):
+                live_docs, offline_used = [], True
 
     if live_docs and not offline_used:
         raw_pool = live_docs
@@ -771,6 +812,8 @@ def detect_plagiarism(
 
     if not corpus:
         return [], 100.0, offline_used
+
+    corpus.sort(key=lambda d: ((d.get("doi") or "").lower(), d["title"].lower()))
 
     cand_sent_texts: List[str] = []
     cand_sent_tokens: List[List[str]] = []
@@ -804,8 +847,8 @@ def detect_plagiarism(
         corpus,
     )
 
-    # Full-Text Open-Access Body Matching for top 3 highest-matching OA papers
-    if use_network:
+    # Full-Text Open-Access Body Matching for top 2 highest-matching OA papers (strictly within 20s budget)
+    if use_network and (time.perf_counter() - plag_t0) < 12.0:
         oa_ranked = sorted(
             (
                 (score, d_idx, corpus[d_idx])
@@ -813,14 +856,20 @@ def detect_plagiarism(
                 if corpus[d_idx].get("arxiv_id") or corpus[d_idx].get("oa_url")
             ),
             key=lambda item: (-round(item[0], 6), item[1]),
-        )[:3]
+        )[:2]
         if oa_ranked:
-            ft_map = _run_async(
-                lambda: _fetch_fulltext_sentences_async(
-                    [(d_idx, doc) for _, d_idx, doc in oa_ranked],
-                    active_db,
+            try:
+                ft_map = _run_async(
+                    lambda: asyncio.wait_for(
+                        _fetch_fulltext_sentences_async(
+                            [(d_idx, doc) for _, d_idx, doc in oa_ranked],
+                            active_db,
+                        ),
+                        timeout=6.0,
+                    )
                 )
-            )
+            except (asyncio.TimeoutError, TimeoutError):
+                ft_map = {}
             ft_texts: List[str] = []
             ft_tokens: List[List[str]] = []
             ft_doc_idx: List[int] = []

@@ -17,7 +17,9 @@ import { Chart } from "react-chartjs-2";
 import {
   AlertCircle,
   Bot,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Sparkles,
   Wand2,
@@ -36,7 +38,7 @@ ChartJS.register(
   Legend
 );
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://127.0.0.1:8000";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 interface EvidenceInspectorProps {
   report: AuditReport;
@@ -61,10 +63,23 @@ export default function EvidenceInspector({
   replacedRefs,
   onReplaceGhost,
 }: EvidenceInspectorProps) {
-  const [activeTab, setActiveTab] = useState<"evidence" | "drift" | "citations">("evidence");
+  const [activeTab, setActiveTab] = useState<"evidence" | "drift" | "citations" | "formatting">("evidence");
   const [formattedRefs, setFormattedRefs] = useState<Record<string, { text: string; cached: boolean }>>({});
   const [formattingId, setFormattingId] = useState<string | null>(null);
   const [formatError, setFormatError] = useState<string | null>(null);
+  const [copiedRefKey, setCopiedRefKey] = useState<string | null>(null);
+
+  const handleCopyRef = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedRefKey(key);
+      setTimeout(() => {
+        setCopiedRefKey((prev) => (prev === key ? null : prev));
+      }, 1800);
+    } catch {
+      // Fallback for restricted clipboard contexts
+    }
+  };
 
   const totalProseWords = Math.max(
     1,
@@ -198,7 +213,7 @@ export default function EvidenceInspector({
   return (
     <div className="flex h-full flex-col rounded-xl border border-slate-200 bg-white shadow-sm">
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 px-4 pt-3">
+      <div className="flex overflow-x-auto border-b border-slate-200 px-4 pt-3">
         {[
           { id: "evidence", label: `Evidence (${report.plagiarism_matches.length})` },
           { id: "drift", label: "Style Drift" },
@@ -206,14 +221,18 @@ export default function EvidenceInspector({
             id: "citations",
             label: `Citations & Style (${report.references.length})`,
           },
+          {
+            id: "formatting",
+            label: `Formatting (${(report.layout_issues ?? []).length})`,
+          },
         ].map((tab) => {
           const active = activeTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id as "evidence" | "drift" | "citations")}
-              className={`border-b-2 px-3 pb-2.5 text-xs font-semibold transition ${
+              onClick={() => setActiveTab(tab.id as "evidence" | "drift" | "citations" | "formatting")}
+              className={`whitespace-nowrap border-b-2 px-3 pb-2.5 text-xs font-semibold transition ${
                 active
                   ? "border-[#1D4ED8] text-[#1D4ED8]"
                   : "border-transparent text-[#475569] hover:text-[#0F172A]"
@@ -635,7 +654,7 @@ export default function EvidenceInspector({
                       <span className="font-mono font-bold text-[#0F172A]">
                         [{ref.ref_id}]
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${badgeClass}`}
                         >
@@ -649,6 +668,48 @@ export default function EvidenceInspector({
                             ? "Software / Dataset"
                             : ref.status}
                         </span>
+                        {ref.corrected_apa && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyRef(`${ref.ref_id}-apa`, ref.corrected_apa!)}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-[#0F172A] hover:bg-slate-50"
+                          >
+                            {copiedRefKey === `${ref.ref_id}-apa` ? (
+                              <Check className="h-3 w-3 text-[#059669]" />
+                            ) : (
+                              <Copy className="h-3 w-3 text-[#475569]" />
+                            )}
+                            {copiedRefKey === `${ref.ref_id}-apa` ? "Copied" : "Copy APA"}
+                          </button>
+                        )}
+                        {ref.corrected_ieee && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyRef(`${ref.ref_id}-ieee`, ref.corrected_ieee!)}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-[#0F172A] hover:bg-slate-50"
+                          >
+                            {copiedRefKey === `${ref.ref_id}-ieee` ? (
+                              <Check className="h-3 w-3 text-[#059669]" />
+                            ) : (
+                              <Copy className="h-3 w-3 text-[#475569]" />
+                            )}
+                            {copiedRefKey === `${ref.ref_id}-ieee` ? "Copied" : "Copy IEEE"}
+                          </button>
+                        )}
+                        {ref.bibtex && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyRef(`${ref.ref_id}-bib`, ref.bibtex!)}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-[#0F172A] hover:bg-slate-50"
+                          >
+                            {copiedRefKey === `${ref.ref_id}-bib` ? (
+                              <Check className="h-3 w-3 text-[#059669]" />
+                            ) : (
+                              <Copy className="h-3 w-3 text-[#475569]" />
+                            )}
+                            {copiedRefKey === `${ref.ref_id}-bib` ? "Copied" : "Copy BibTeX"}
+                          </button>
+                        )}
                         {effectiveDoi && (
                           <button
                             type="button"
@@ -689,6 +750,142 @@ export default function EvidenceInspector({
                   </div>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {activeTab === "formatting" && (
+          <div className="space-y-5">
+            {/* Section 1: Manuscript Completeness Checklist */}
+            <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F172A]">
+                  Manuscript Completeness Checklist
+                </h4>
+                {report.readiness_score !== null && report.readiness_score !== undefined && (
+                  <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#0F172A]">
+                    Readiness: {report.readiness_score}%
+                  </span>
+                )}
+              </div>
+
+              {(report.missing_elements ?? []).length === 0 ? (
+                <p className="mt-2 text-xs text-[#475569]">
+                  Insufficient prose to evaluate manuscript completeness.
+                </p>
+              ) : (
+                <div className="mt-3 grid grid-cols-1 gap-1.5">
+                  {(report.missing_elements ?? []).map((item, idx) => {
+                    const isPresent = item.status === "present";
+                    const isOptional = item.status === "optional_missing";
+                    return (
+                      <div
+                        key={`me-${item.element}-${idx}`}
+                        className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${
+                          isPresent
+                            ? "border-emerald-200 bg-emerald-50/50 text-[#0F172A]"
+                            : isOptional
+                              ? "border-blue-200 bg-blue-50/50 text-[#0F172A]"
+                              : "border-amber-200 bg-amber-50/60 text-[#0F172A]"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 font-semibold">
+                            <span
+                              className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+                                isPresent
+                                  ? "bg-[#16A34A]"
+                                  : isOptional
+                                    ? "bg-[#1D4ED8]"
+                                    : "bg-[#D97706]"
+                              }`}
+                            />
+                            <span>{item.element}</span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[#475569]">{item.detail}</p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                            isPresent
+                              ? "bg-emerald-100 text-[#16A34A]"
+                              : isOptional
+                                ? "bg-blue-100 text-[#1D4ED8]"
+                                : "bg-amber-100 text-[#D97706]"
+                          }`}
+                        >
+                          {isPresent ? "Present" : isOptional ? "Optional" : "Missing"}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Section 2: Detected Formatting & Layout Issues */}
+            <div className="space-y-2.5">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F172A]">
+                Detected Formatting &amp; Layout Issues ({(report.layout_issues ?? []).length})
+              </h4>
+
+              {(report.layout_issues ?? []).length === 0 ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-center">
+                  <p className="text-xs font-semibold text-[#16A34A]">
+                    No formatting or layout defects detected
+                  </p>
+                  <p className="mt-1 text-[11px] text-[#475569]">
+                    Citation consistency, figure/table numbering, headings, and page numbering look clean.
+                  </p>
+                </div>
+              ) : (
+                (report.layout_issues ?? []).map((issue, idx) => {
+                  const badgeCls =
+                    issue.severity === "critical"
+                      ? "bg-rose-100 text-[#DC2626] border-rose-200"
+                      : issue.severity === "warning"
+                        ? "bg-amber-100 text-[#D97706] border-amber-200"
+                        : "bg-blue-100 text-[#1D4ED8] border-blue-200";
+                  return (
+                    <div
+                      key={`${issue.id}-${idx}`}
+                      className="rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-sm"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${badgeCls}`}
+                          >
+                            {issue.severity}
+                          </span>
+                          <span className="font-semibold text-[#0F172A]">{issue.title}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {issue.page && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-[#475569]">
+                              Page {issue.page}
+                            </span>
+                          )}
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-[#475569]">
+                            {issue.category}
+                          </span>
+                        </div>
+                      </div>
+
+                      <p className="mt-1.5 text-[11px] text-[#475569]">{issue.detail}</p>
+
+                      {issue.snippet && (
+                        <div className="mt-2 rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-[#0F172A]">
+                          {issue.snippet}
+                        </div>
+                      )}
+
+                      <p className="mt-2 text-[11px] text-[#1D4ED8]">
+                        <span className="font-semibold">How to Fix:</span> {issue.fix}
+                      </p>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         )}

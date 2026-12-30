@@ -38,10 +38,10 @@ CANONICAL_SECTIONS = [
     ("Acknowledgements", re.compile(r"^\s*(?:[IVX0-9.]+\s*)?acknowledg(?:e)?ments?\b[:\s\-]*$", re.IGNORECASE)),
     ("Data Availability Statement", re.compile(r"^\s*(?:[IVX0-9.]+\s*)?data\s+availability(?:\s+statement)?\b[:\s\-]*$", re.IGNORECASE)),
     ("Funding", re.compile(r"^\s*(?:[IVX0-9.]+\s*)?funding\b[:\s\-]*$", re.IGNORECASE)),
-    ("References", re.compile(r"^\s*(?:[IVX0-9.]+\s*)?(?:references|bibliography)\b[:\s\-]*$", re.IGNORECASE)),
+    ("References", re.compile(r"^\s*(?:[IVX0-9.]+\s*)?(?:references|bibliography|works\s+cited|references\s+cited|literature\s+cited)\b[:\s\-]*$", re.IGNORECASE)),
     ("Tables", re.compile(r"^\s*(?:[IVX0-9.]+\s*)?(?:list\s+of\s+)?tables\b[:\s\-]*$", re.IGNORECASE)),
     ("Figures", re.compile(r"^\s*(?:[IVX0-9.]+\s*)?(?:list\s+of\s+)?figures\b[:\s\-]*$", re.IGNORECASE)),
-    ("Appendix", re.compile(r"^\s*(?:[IVX0-9.]+\s*)?appendix(?:\s+[A-Z0-9]+)?\b[:\s\-]*$", re.IGNORECASE)),
+    ("Appendix", re.compile(r"^\s*(?:[IVX0-9.]+\s*)?(?:appendix|supplemental\s+material)(?:\s+[A-Z0-9]+)?(?:\s*[:.\-—–]\s*.+|\s+[A-Z].*)?$", re.IGNORECASE)),
 ]
 
 NUMBERED_HEADING_RE = re.compile(
@@ -148,15 +148,18 @@ def _get_ocr_engine():
         return None
 
 
-def _ocr_page(page: fitz.Page) -> str:
+def _ocr_page(page: fitz.Page, timeout_s: float = 12.0) -> str:
     engine = _get_ocr_engine()
     if engine is None:
         return ""
     from concurrent.futures import ThreadPoolExecutor
 
     def _run():
-        pix = page.get_pixmap(dpi=150)
-        img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
+        pix = page.get_pixmap(dpi=100, colorspace=fitz.csGRAY)
+        img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("L")
+        if img.width > 1000:
+            new_h = max(1, int(img.height * (1000.0 / img.width)))
+            img = img.resize((1000, new_h), Image.Resampling.LANCZOS)
         result, _ = engine(np.array(img))
         if not result:
             return ""
@@ -165,7 +168,7 @@ def _ocr_page(page: fitz.Page) -> str:
 
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        return pool.submit(_run).result(timeout=25.0)
+        return pool.submit(_run).result(timeout=max(2.0, timeout_s))
     except Exception:
         return ""
     finally:
@@ -251,10 +254,15 @@ def _is_heading_line(
         arabic_str = m_num.group(2)
         if arabic_str and int(arabic_str) > 25:
             return None
-        # Footnote guard: ignore numbered footnotes (non-bold and either >75 chars or smaller font)
-        if not line.is_bold:
-            if len(stripped) > 75 or line.font_size < body_median_fs - 0.3:
-                return None
+        # Reject numbered body list items, arrow steps, colon definitions, or sentence-ended items
+        if len(stripped.split()) > 8 or stripped.endswith(".") or "→" in stripped or re.search(r":\s+\S", stripped):
+            return None
+        # Require heading typography or canonical heading match
+        body_text = NUMBERED_HEADING_RE.sub("", stripped).strip()
+        is_canonical = body_text.lower() in CANONICAL_SECTIONS
+        has_heading_typo = line.is_bold or line.font_size >= body_median_fs + 0.5 or stripped.isupper()
+        if not (is_canonical or has_heading_typo):
+            return None
         return stripped.title() if stripped.isupper() else stripped
 
     if not allow_loose_bold:
@@ -312,16 +320,28 @@ def _reconstruct_references_from_lines(ref_lines: List[_PdfLine]) -> str:
         def _base_for(ln: _PdfLine) -> float:
             return single_base
 
-    indented_count = sum(1 for ln in ref_lines if ln.x0 >= _base_for(ln) + 10.0)
-    is_bimodal_hanging = len(ref_lines) >= 2 and (indented_count / len(ref_lines)) >= 0.25
+    # Use 6.0 pt tolerance so 10.0 pt hanging indents don't miss due to float rounding (9.99998 < 10.0)
+    indented_count = sum(1 for ln in ref_lines if ln.x0 >= _base_for(ln) + 6.0)
+    is_bimodal_hanging = len(ref_lines) >= 2 and (indented_count / len(ref_lines)) >= 0.20
 
-    has_numeric = any(re.match(r"^(?:\[\d+\]|\d+\.)\s+", ln.text.strip()) for ln in ref_lines)
+    # Only treat 1..300 or LaTeX alpha-style [AuthorYear] as bibliography markers
+    def _is_seq_num_marker(t: str) -> bool:
+        if re.match(r"^\[[A-Za-z][A-Za-z0-9+\-]{1,15}\]\s+", t):
+            return True
+        m = re.match(r"^(?:\[(\d+)\]|(\d+)\.)(?:\s+|$)", t)
+        if not m:
+            return False
+        num = int(m.group(1) or m.group(2))
+        return 1 <= num <= 300
+
+    has_numeric = any(_is_seq_num_marker(ln.text.strip()) for ln in ref_lines)
     apa_start_re = re.compile(
-        r"^(?:[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]+,\s+[A-Z\u00C0-\u024F]\.|[^(\n]{2,100}\.\s*\(\d{4}[a-z]?(?:,\s*[^)]+)?\))"
+        r"^(?:[A-Z]\.(?:\s*[A-Z]\.)*\s+[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]+|[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]+,\s+[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F.,\- ]{0,35}|[^(\n]{2,100}\.\s*\(\d{4}[a-z]?(?:,\s*[^)]+)?\)|[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-\.]+(?:\s+[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-\.]+){0,3}(?:,\s+[A-Z]|\.\s+(?:19|20)\d{2}[a-z]?\.))"
     )
 
     entries: List[str] = []
     prev_y1: Optional[float] = None
+    prev_y0: Optional[float] = None
     prev_page: Optional[int] = None
 
     for ln in ref_lines:
@@ -329,27 +349,37 @@ def _reconstruct_references_from_lines(ref_lines: List[_PdfLine]) -> str:
         if not txt:
             continue
         gap = (ln.y0 - prev_y1) if (prev_y1 is not None and prev_page == ln.page_idx) else 0.0
+        same_visual_line = bool(prev_y0 is not None and prev_page == ln.page_idx and abs(ln.y0 - prev_y0) <= 3.0)
         line_h = max(8.0, ln.y1 - ln.y0)
 
         if is_bimodal_hanging:
             col_base = _base_for(ln)
-            if not entries or ln.x0 <= col_base + 6.0:
+            if not entries or (not same_visual_line and ln.x0 <= col_base + 5.5):
                 entries.append(txt)
             else:
                 _append_ref_line(entries, txt)
         elif has_numeric:
-            if re.match(r"^(?:\[\d+\]|\d+\.)\s+", txt):
+            if _is_seq_num_marker(txt):
                 entries.append(txt)
             else:
                 _append_ref_line(entries, txt)
         else:
-            # Fallback: blank-line/vertical gap OR author-year entry start
-            if not entries or gap > max(5.0, line_h * 0.45) or apa_start_re.match(txt):
+            # Fallback: blank-line/vertical gap OR author-start after terminal bibliography boundary
+            prev_ended_entry = bool(
+                entries
+                and len(entries[-1].strip()) >= 40
+                and re.search(
+                    r"(?:\.|(?:19|20)\d{2}[a-z]?\.?|pp\.\s*\d+(?:\s*[-–]\s*\d+)?\.?|https?://\S+|10\.\d{4,9}/\S+)$",
+                    entries[-1].strip(),
+                )
+            )
+            if not entries or gap > max(5.0, line_h * 0.45) or (apa_start_re.match(txt) and prev_ended_entry):
                 entries.append(txt)
             else:
                 _append_ref_line(entries, txt)
 
         prev_y1 = ln.y1
+        prev_y0 = ln.y0
         prev_page = ln.page_idx
 
     repaired = [_repair_url_doi_wraps(re.sub(r"\s+", " ", e).strip()) for e in entries]
@@ -439,26 +469,27 @@ def extract_text_from_pdf(
 
             extracted_lines.extend(block_lines)
 
-        # Flag text lines inside PyMuPDF tables (TABLE) and images/drawings (FIGURE)
+        # Flag text lines inside PyMuPDF tables (TABLE) and images/drawings (FIGURE) on first 25 pages
         table_rects: List[fitz.Rect] = []
-        try:
-            tf = page.find_tables()
-            for tbl in getattr(tf, "tables", []) or []:
-                tr = fitz.Rect(tbl.bbox)
-                if tr.width < width * 0.95 or tr.height < height * 0.85:
-                    table_rects.append(tr)
-        except Exception:
-            pass
-
         image_rects: List[fitz.Rect] = []
         drawing_rects: List[fitz.Rect] = []
-        try:
-            for img in page.get_image_info(xrefs=False):
-                ir = fitz.Rect(img["bbox"])
-                if ir.width < width * 0.85 or ir.height < height * 0.85:
-                    image_rects.append(ir)
-        except Exception:
-            pass
+        if page_idx < 25:
+            try:
+                tf = page.find_tables()
+                for tbl in getattr(tf, "tables", []) or []:
+                    tr = fitz.Rect(tbl.bbox)
+                    if tr.width < width * 0.95 or tr.height < height * 0.85:
+                        table_rects.append(tr)
+            except Exception:
+                pass
+
+            try:
+                for img in page.get_image_info(xrefs=False):
+                    ir = fitz.Rect(img["bbox"])
+                    if ir.width < width * 0.85 or ir.height < height * 0.85:
+                        image_rects.append(ir)
+            except Exception:
+                pass
         try:
             for drw in page.get_drawings():
                 dr = fitz.Rect(drw["rect"])
@@ -503,8 +534,13 @@ def extract_text_from_pdf(
 
     # Only trigger RapidOCR when the PDF is genuinely scanned (< 100 chars/page overall)
     if (total_digital_chars / page_count) < 100.0:
-        for page_idx in range(min(page_count, 5)):
-            ocr_text = _ocr_page(doc[page_idx])
+        import time as _time
+        ocr_t0 = _time.perf_counter()
+        for page_idx in range(min(page_count, 3)):
+            elapsed = _time.perf_counter() - ocr_t0
+            if elapsed >= 25.0:
+                break
+            ocr_text = _ocr_page(doc[page_idx], timeout_s=min(12.0, 25.0 - elapsed))
             if len(re.sub(r"\s+", "", ocr_text)) > 20:
                 ocr_applied = True
                 ocr_page_texts[page_idx] = ocr_text
@@ -637,14 +673,35 @@ def extract_text_from_pdf(
             sections_raw.append((sec_name, full_body))
 
     for l in ordered_lines:
-        inline_abs = re.match(r"^(?:Abstract)\s*[—:\-]\s*(.+)$", l.text.strip(), re.IGNORECASE)
-        if inline_abs and current_name == "Preamble":
+        stripped_l = l.text.strip()
+        inline_abs = re.match(r"^(?:Abstract)\s*[—–:\-]+\s*(.+)$", stripped_l, re.IGNORECASE)
+        if inline_abs and (current_name == "Preamble" or not entered_body):
             _flush_section_elements(current_name, current_lines)
             current_name = "Abstract"
             entered_body = True
             l_copy = _PdfLine(l.page_idx, l.x0, l.y0, l.x1, l.y1, inline_abs.group(1).strip(), False, False)
             current_lines = [l_copy]
             continue
+
+        # Handle crushed run-in numbered headings: "1. INTRODUCTION 1.1 ..." or "I. INTRODUCTION This paper..."
+        m_runin = re.match(
+            r"^((?:[IVX]{1,4}\.|[1-9]\d?(?:\.\d{1,2})?\.?)\s+[A-Z][A-Z0-9\s,&:\-]{2,42}?)\s+((?:[1-9]\d?\.\d{1,2}\s+.+|[A-Z][a-z]{2,}\s+.+))$",
+            stripped_l,
+        )
+        if m_runin and not re.match(r"^(?:MPa|GPa|Hz|kHz|ms|mm|cm|km|kg|mA)\b", m_runin.group(2)):
+            head_part = m_runin.group(1).strip()
+            rest_part = m_runin.group(2).strip()
+            if len(head_part.split()) <= 8 and len(rest_part.split()) >= 3:
+                cand_line = _PdfLine(l.page_idx, l.x0, l.y0, l.x1, l.y1, head_part, True, False)
+                cand_name = _is_heading_line(cand_line, body_median_fs, unique_margins, allow_loose_bold=False)
+                if cand_name:
+                    _flush_section_elements(current_name, current_lines)
+                    raw_elements.append(("HEADING", cand_name, head_part))
+                    current_name = cand_name
+                    entered_body = True
+                    l_rest = _PdfLine(l.page_idx, l.x0, l.y0, l.x1, l.y1, rest_part, False, False)
+                    current_lines = [l_rest]
+                    continue
 
         if current_name == "References":
             cand = _is_heading_line(l, body_median_fs, unique_margins, allow_loose_bold=False)
@@ -876,12 +933,92 @@ def _apply_safe_masking(section_name: str, text: str, base_offset: int, counter_
     return masked, items
 
 
+def extract_text_from_docx(
+    docx_bytes: bytes,
+) -> Tuple[str, str, List[Tuple[str, str]], List[Tuple[ElementType, str, str]], int]:
+    """Extract structured sections, headings, prose, and tables from a .docx manuscript in memory."""
+    import docx
+
+    doc = docx.Document(io.BytesIO(docx_bytes))
+    sections_raw: List[Tuple[str, str]] = []
+    raw_elements: List[Tuple[ElementType, str, str]] = []
+    current_name = "Preamble"
+    current_paras: List[str] = []
+    first_title = "Untitled Manuscript"
+    entered_body = False
+
+    def _flush() -> None:
+        if not current_paras:
+            return
+        body = "\n".join(current_paras).strip()
+        if not body:
+            return
+        sections_raw.append((current_name, body))
+        if current_name.lower() == "references":
+            raw_elements.append(("REFERENCE", current_name, body))
+        elif current_name.lower() == "preamble":
+            raw_elements.append(("HEADING", current_name, body))
+        else:
+            raw_elements.append(("PROSE", current_name, body))
+
+    for para in doc.paragraphs:
+        txt = _clean_unicode_hygiene(para.text or "").strip()
+        if not txt:
+            continue
+        style_name = (para.style.name or "").lower() if para.style else ""
+        if first_title == "Untitled Manuscript" and ("title" in style_name or (len(txt.split()) <= 20 and not entered_body)):
+            first_title = txt[:160]
+
+        is_heading_style = "heading" in style_name
+        canon_hit = None
+        for cname, pat in CANONICAL_SECTIONS:
+            if pat.match(txt):
+                canon_hit = cname
+                break
+        is_num_heading = bool(NUMBERED_HEADING_RE.match(txt)) and len(txt) <= 95 and len(txt.split()) <= 12
+
+        inline_abs = re.match(r"^(?:Abstract)\s*[—–:\-]+\s*(.+)$", txt, re.IGNORECASE)
+        if inline_abs and (current_name == "Preamble" or not entered_body):
+            _flush()
+            current_name = "Abstract"
+            entered_body = True
+            current_paras = [inline_abs.group(1).strip()]
+            continue
+
+        if canon_hit or (is_heading_style and len(txt) <= 95) or is_num_heading:
+            new_name = canon_hit or re.sub(r"^\d+(?:\.\d+)*\.?\s*", "", txt).strip() or txt
+            if not entered_body and new_name not in {"Abstract", "Introduction"}:
+                current_paras.append(txt)
+                continue
+            _flush()
+            raw_elements.append(("HEADING", new_name, txt))
+            current_name = new_name
+            entered_body = True
+            current_paras = []
+        else:
+            current_paras.append(txt)
+
+    _flush()
+    tables_masked = len(doc.tables)
+    for t_idx, tbl in enumerate(doc.tables):
+        t_text = " | ".join(
+            " ".join(c.text.strip() for c in row.cells if c.text.strip())
+            for row in tbl.rows
+        ).strip()
+        if t_text:
+            raw_elements.append(("TABLE", f"Table {t_idx + 1}", t_text[:400]))
+
+    full_text = "\n\n".join(f"{name}\n{body}" for name, body in sections_raw).strip()
+    return full_text, first_title, sections_raw, raw_elements, tables_masked
+
+
 def parse_document(
     pdf_bytes: Optional[bytes] = None,
     raw_text: Optional[str] = None,
     use_grobid: bool = False,
+    docx_bytes: Optional[bytes] = None,
 ) -> ParsedDocument:
-    """Parse either a PDF file (GROBID ML parser with PyMuPDF fallback) or raw text."""
+    """Parse a PDF, DOCX, or raw text manuscript in memory."""
     pre_sections: Optional[List[Tuple[str, str]]] = None
     raw_elements: List[Tuple[ElementType, str, str]] = []
     tables_masked = 0
@@ -889,7 +1026,14 @@ def parse_document(
     grobid_linked_refs: List[str] = []
     grobid_citations: List[Dict[str, Any]] = []
 
-    if pdf_bytes is not None:
+    if docx_bytes is not None:
+        text, title, pre_sections, raw_elements, tables_masked = extract_text_from_docx(docx_bytes)
+        page_count = max(1, len(text) // 2500 + 1)
+        avg_chars = float(len(re.sub(r"\s+", "", text)) / page_count)
+        scanned = False
+        ocr_applied = False
+        two_col = False
+    elif pdf_bytes is not None:
         grobid_res = None
         if use_grobid:
             try:
@@ -978,6 +1122,35 @@ def parse_document(
     for el_type, el_sec, el_txt in raw_elements:
         if el_type == "PROSE" and el_txt.strip():
             prose_by_sec.setdefault(el_sec, []).append(el_txt.strip())
+
+    # Universal Preamble Overflow Safety Net:
+    # If body prose has < 100 words while Preamble (or total text) has >= 150 words,
+    # keep <= 60 header words in Preamble and promote the rest into "Main Body" PROSE.
+    body_prose_words = sum(
+        len(re.findall(r"\b\w+\b", txt))
+        for sec, chunks in prose_by_sec.items()
+        if sec.lower() not in {"preamble", "references"}
+        for txt in chunks
+    )
+    if body_prose_words < 100:
+        pre_idx = next((i for i, s in enumerate(raw_sections) if s[0].lower() == "preamble"), None)
+        if pre_idx is not None:
+            _, pre_body, pre_start, pre_end = raw_sections[pre_idx]
+            pre_words = pre_body.split()
+            if len(pre_words) >= 150:
+                header_part = " ".join(pre_words[:60]).strip()
+                main_part = " ".join(pre_words[60:]).strip()
+                raw_sections[pre_idx] = ("Preamble", header_part, pre_start, pre_start + len(header_part))
+                raw_sections.insert(
+                    pre_idx + 1,
+                    ("Main Body", main_part, pre_start + len(header_part) + 1, pre_end),
+                )
+                raw_elements = [
+                    (et, es, header_part if es.lower() == "preamble" else etxt)
+                    for et, es, etxt in raw_elements
+                ]
+                raw_elements.append(("PROSE", "Main Body", main_part))
+                prose_by_sec["Main Body"] = [main_part]
 
     parsed_sections: List[ParsedSection] = []
     all_masked_items: List[MaskingItem] = []

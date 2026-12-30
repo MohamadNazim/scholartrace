@@ -73,6 +73,21 @@ export default function KpiStrip({
   const verifiedScholarly = scholarlyRefs.filter(
     (r) => r.status === "verified" || Boolean(r.replaced_with_doi)
   ).length;
+  const rateLimitedScholarly = scholarlyRefs.filter(
+    (r) => r.status === "unverified_rate_limited" || r.status === "unverified_timeout"
+  ).length;
+  const rateLimitedRefIds = new Set(
+    report.references
+      .filter((r) => r.status === "unverified_rate_limited" || r.status === "unverified_timeout")
+      .map((r) => r.ref_id)
+  );
+  const realCitationIssues = report.citation_issues.filter(
+    (i) =>
+      (i.issue_type === "ghost" || i.issue_type === "mismatch" || i.issue_type === "orphan_in_text") &&
+      !(i.ref_id && rateLimitedRefIds.has(i.ref_id)) &&
+      !/rate[- ]limited|timed out/i.test(i.message)
+  );
+  const checkedScholarly = Math.max(0, scholarlyRefs.length - rateLimitedScholarly);
   const nonDoiCount = report.references.length - scholarlyRefs.length;
 
   const ai = report.ai_stylometry;
@@ -87,6 +102,8 @@ export default function KpiStrip({
     ? "Insufficient Text"
     : ai.ai_status === "short_text_low_confidence"
     ? "Short Text (Lower Conf.)"
+    : ai.verdict_label
+    ? ai.verdict_label
     : ai.paper_wide_ai_risk
     ? "Global Floor Triggered"
     : ai.drift_detected && aiScoreNum >= 15
@@ -240,16 +257,16 @@ export default function KpiStrip({
           <span className="font-mono text-xs text-[#475569]">
             {citationsUnavailable
               ? "0 citations"
-              : `${verifiedScholarly}/${scholarlyRefs.length} scholarly verified${
-                  nonDoiCount > 0 ? ` · ${nonDoiCount} web/legal` : ""
-                }`}
+              : `${verifiedScholarly}/${checkedScholarly} verified${
+                  rateLimitedScholarly > 0 ? ` · ${rateLimitedScholarly} rate-limited` : ""
+                }${nonDoiCount > 0 ? ` · ${nonDoiCount} web/legal` : ""}`}
           </span>
         </div>
         <p className="mt-1 text-xs text-[#475569]">
           {citationsUnavailable
             ? "No citations or references detected"
-            : `${report.citation_issues.length} style/orphan issue${
-                report.citation_issues.length === 1 ? "" : "s"
+            : `${realCitationIssues.length} integrity issue${
+                realCitationIssues.length === 1 ? "" : "s"
               }`}
         </p>
       </div>

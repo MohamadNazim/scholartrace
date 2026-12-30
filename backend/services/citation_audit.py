@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import random
 import re
 import time
 import unicodedata
@@ -22,7 +24,50 @@ from models.schemas import (
 from services.cache_db import CacheDB, cache_db
 from services.citation_agent import classify_reference_category, run_citation_mapping_agent
 
-OPENALEX_MAILTO = "scholartrace@research.local"
+OPENALEX_MAILTO = "admin@scholartrace.org"
+
+
+def _openalex_params(base: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(base)
+    out["mailto"] = OPENALEX_MAILTO
+    oa_key = (os.getenv("OPENALEX_API_KEY") or "").strip()
+    if oa_key:
+        out["api_key"] = oa_key
+    return out
+
+
+async def _async_get_with_backoff(
+    client: httpx.AsyncClient,
+    url: str,
+    params: Optional[Dict[str, Any]] = None,
+    max_attempts: int = 2,
+) -> Tuple[Optional[httpx.Response], bool]:
+    """Perform GET with Retry-After + exponential backoff + jitter on 429/503."""
+    rate_limited = False
+    for attempt in range(max_attempts):
+        try:
+            resp = await client.get(url, params=params)
+            if resp.status_code in (429, 503):
+                rate_limited = True
+                if attempt + 1 < max_attempts:
+                    ra = resp.headers.get("Retry-After")
+                    try:
+                        delay = min(2.0, float(ra)) if ra else (0.35 * (2 ** attempt) + random.uniform(0.05, 0.25))
+                    except ValueError:
+                        delay = 0.35 * (2 ** attempt) + random.uniform(0.05, 0.25)
+                    await asyncio.sleep(delay)
+                    continue
+                return resp, True
+            return resp, rate_limited
+        except httpx.TimeoutException:
+            rate_limited = True
+            if attempt + 1 < max_attempts:
+                await asyncio.sleep(0.25 + random.uniform(0.05, 0.2))
+                continue
+            return None, True
+        except Exception:
+            return None, rate_limited
+    return None, rate_limited
 SEED_PATH = Path(__file__).resolve().parent.parent / "data" / "offline_seed_abstracts.json"
 
 DOI_REGEX = re.compile(r"10\.\d{4,9}/[-._;()/:A-Za-z0-9]+")
@@ -35,6 +80,9 @@ NUMERIC_CITE_REGEX = re.compile(
 )
 APA_PAREN_GROUP_REGEX = re.compile(
     r"\(([^()]{4,220}?(?:19|20)\d{2}[a-z]?[^()]{0,40})\)"
+)
+APA_BRACKET_GROUP_REGEX = re.compile(
+    r"\[([^\[\]]{4,220}?(?:19|20)\d{2}[a-z]?[^\[\]]{0,40})\]"
 )
 APA_NARRATIVE_REGEX = re.compile(
     r"\b([A-Z\u00C0-\u024F][\w.\-]+(?:\s+(?:&|and)\s+[A-Z\u00C0-\u024F][\w.\-]+|\s+et\s+al\.)?)\s*\(((?:19|20)\d{2}[a-z]?(?:\s*,\s*(?:19|20)\d{2}[a-z]?)*)\)"
@@ -89,15 +137,66 @@ def _clean_doi(raw_doi: str) -> str:
     return d.strip().rstrip(".,;)]")
 
 
-def detect_citation_style(prose_text: str) -> Literal["ieee", "apa7"]:
-    """Auto-detect IEEE vs APA 7th referencing style from in-text citation patterns."""
-    numeric_hits = len(
-        [m for m in re.findall(r"\[(\d+(?:\s*[-,\u2013\u2014\u2212]\s*\d+)*)\]", prose_text) if m != "0"]
+def detect_citation_style_detail(
+    prose_text: str, ref_text: str = ""
+) -> Tuple[Literal["ieee", "apa7"], Literal["IEEE", "APA 7th", "Author-Year (Conference)"]]:
+    """Auto-detect IEEE, true APA 7th, or Author-Year (Conference) style."""
+    style_key: Optional[Literal["ieee", "apa7"]] = None
+    if ref_text.strip():
+        ref_lines = [ln.strip() for ln in ref_text.splitlines() if ln.strip()]
+        num_ref_count = sum(
+            1 for ln in ref_lines
+            if (m := re.match(r"^(?:\[(\d+)\]|(\d+)\.\s+)", ln)) and 1 <= int(m.group(1) or m.group(2)) <= 300
+        )
+        alpha_ref_count = sum(
+            1 for ln in ref_lines
+            if re.match(r"^\[[A-Za-z][A-Za-z0-9+\-]{1,15}\]\s+", ln)
+        )
+        if len(ref_lines) >= 2 and num_ref_count == 0:
+            style_key = "apa7"
+        elif alpha_ref_count >= 2 and num_ref_count == 0:
+            style_key = "apa7"
+        elif num_ref_count >= 2:
+            style_key = "ieee"
+
+    if style_key is None:
+        raw_brackets = re.findall(r"\[(\d+(?:\s*[-,\u2013\u2014\u2212]\s*\d+)*)\]", prose_text)
+        numeric_hits = 0
+        for m in raw_brackets:
+            s = m.strip()
+            if s == "0" or re.match(r"^0\s*,", s) or (s.isdigit() and (int(s) > 300 or len(s) == 4)):
+                continue
+            numeric_hits += 1
+
+        author_year_hits = (
+            len(APA_PAREN_GROUP_REGEX.findall(prose_text))
+            + len(APA_BRACKET_GROUP_REGEX.findall(prose_text))
+            + len(APA_NARRATIVE_REGEX.findall(prose_text))
+        )
+        style_key = "ieee" if numeric_hits > author_year_hits else "apa7"
+
+    if style_key == "ieee":
+        return "ieee", "IEEE"
+
+    bracket_ay_hits = len(APA_BRACKET_GROUP_REGEX.findall(prose_text))
+    paren_ay_hits = len(APA_PAREN_GROUP_REGEX.findall(prose_text))
+    ref_entries = _extract_references_list(ref_text) if ref_text.strip() else []
+    apa_author_year_refs = 0
+    for _, rtxt in ref_entries:
+        m_date = APA_LEGAL_REF_DATE_REGEX.search(rtxt) if re.search(r"\sv\.\s", rtxt) else APA_REF_DATE_REGEX.search(rtxt)
+        if m_date and m_date.start() <= max(50, int(len(rtxt) * 0.48)):
+            apa_author_year_refs += 1
+
+    is_conf_ay = (bracket_ay_hits >= 1 and bracket_ay_hits >= paren_ay_hits * 0.4) or (
+        len(ref_entries) >= 2 and apa_author_year_refs < 0.5 * len(ref_entries)
     )
-    author_year_hits = len(APA_PAREN_GROUP_REGEX.findall(prose_text)) + len(
-        APA_NARRATIVE_REGEX.findall(prose_text)
-    )
-    return "ieee" if numeric_hits >= author_year_hits else "apa7"
+    return "apa7", ("Author-Year (Conference)" if is_conf_ay else "APA 7th")
+
+
+def detect_citation_style(prose_text: str, ref_text: str = "") -> Literal["ieee", "apa7"]:
+    """Auto-detect IEEE vs APA 7th referencing style from reference list format and in-text citations."""
+    style_key, _ = detect_citation_style_detail(prose_text, ref_text)
+    return style_key
 
 
 def _parse_numeric_markers(expr: str) -> List[str]:
@@ -125,14 +224,22 @@ def _extract_references_list(ref_text: str) -> List[Tuple[str, str]]:
     current_buf: List[str] = []
 
     for ln in lines:
-        m_num = re.match(r"^\[(\d+)\]\s*(.+)$", ln)
-        m_dot = re.match(r"^(\d+)\.\s+(.+)$", ln)
-        if m_num:
+        m_num = re.match(r"^\[(\d{1,3})\]\s*(.+)$", ln)
+        m_alpha = re.match(r"^\[([A-Za-z][A-Za-z0-9+\-]{1,15})\]\s+(.+)$", ln)
+        m_dot = re.match(r"^(\d{1,3})\.\s+(.+)$", ln)
+        if m_num and 1 <= int(m_num.group(1)) <= 300:
             if current_id is not None:
                 entries.append((current_id, " ".join(current_buf)))
             current_id = m_num.group(1)
             current_buf = [m_num.group(2)]
-        elif m_dot:
+        elif m_alpha:
+            if current_id is not None:
+                entries.append((current_id, " ".join(current_buf)))
+            elif current_buf:
+                entries.append((f"ref-{len(entries) + 1}", " ".join(current_buf)))
+            current_id = m_alpha.group(1)
+            current_buf = [m_alpha.group(2)]
+        elif m_dot and 1 <= int(m_dot.group(1)) <= 300:
             if current_id is not None:
                 entries.append((current_id, " ".join(current_buf)))
             current_id = m_dot.group(1)
@@ -141,11 +248,23 @@ def _extract_references_list(ref_text: str) -> List[Tuple[str, str]]:
             if current_id is not None:
                 current_buf.append(ln)
             else:
-                # APA-style unnumbered reference: personal "Surname, I.", group "Org Name. (2024)", or legal "Party v. Party"
+                # Unnumbered reference: APA "Surname, I.", group "Org. (2024)", legal "Party v. Party",
+                # or author-name "Firstname [M.] Lastname... ." after a terminal previous entry
+                prev_ended = bool(
+                    current_buf
+                    and re.search(r"(?:\d{4}[a-z]?\.?|pp?\.\s*\d+|ISBN\s+\S+|https?://\S+|\.)\s*$", current_buf[-1])
+                )
                 is_new_apa = bool(
                     re.match(r"^[^\d,(]{2,80},\s+[A-Z\u00C0-\u024F]\.", ln)
                     or re.match(r"^[^(\n]{2,100}\.\s*\(\d{4}[a-z]?(?:,\s*[^)]+)?\)", ln)
                     or re.match(r"^[A-Z][A-Za-z0-9'.\-\s]{2,50}\s+v\.\s+[A-Z]", ln)
+                    or (
+                        prev_ended
+                        and re.match(
+                            r"^(?:[A-Z]\.(?:\s*[A-Z]\.)*\s+[A-Z][A-Za-z\u00C0-\u024F'’\-]+|[A-Z][A-Za-z\u00C0-\u024F'’\-]+(?:\s+(?:[A-Z]\.|[IVX]+|[A-Z][A-Za-z\u00C0-\u024F'’\-]+)){1,4}(?:\s+and\s+[A-Z][A-Za-z\u00C0-\u024F'’\-]+|\s*,|\.))",
+                            ln,
+                        )
+                    )
                 )
                 if is_new_apa and current_buf:
                     entries.append((f"ref-{len(entries) + 1}", " ".join(current_buf)))
@@ -160,15 +279,32 @@ def _extract_references_list(ref_text: str) -> List[Tuple[str, str]]:
 
 
 def _extract_title_from_ref(raw_ref: str) -> Optional[str]:
-    """Extract reference title from IEEE/LaTeX/curly quotes or APA segment after (YYYY), dehyphenating wrapped words."""
+    """Extract reference title from IEEE/LaTeX/curly/Harvard single quotes, APA (YYYY), or Vancouver/AMA period format."""
     clean_ref = re.sub(r"([a-zA-Z])-\s+([a-z])", r"\1\2", raw_ref)
-    m_q = re.search(r'(?:"([^"]{8,240})"|“([^”]{8,240})”|``([^\']{8,240})\'\')', clean_ref)
+    m_q = re.search(r'(?:"([^"]{8,240})"|“([^”]{8,240})”|``([^\']{8,240})\'\'|\'([^\']{8,240})\'|‘([^’]{8,240})’)', clean_ref)
     if m_q:
         extracted = next((g for g in m_q.groups() if g), "")
         return extracted.strip().rstrip(",.")
     m_apa = re.search(r"\(\d{4}[a-z]?(?:,\s*[^)]+)?\)\.\s*([^.]{8,240})\.", clean_ref)
     if m_apa:
         return m_apa.group(1).strip()
+    # Vancouver / AMA: "1. Stroop JR. Title here. J Exp Psychol. 1935;..."
+    no_num = re.sub(r"^\s*(?:\[\d+\]|\d+\.)\s+", "", clean_ref)
+    m_van = re.match(r"^[^.]{4,140}\.\s+([^.]{8,240})\.\s+[^.]{2,80}\.\s*(?:19|20)\d{2}\b", no_num)
+    if m_van:
+        return m_van.group(1).strip()
+    # ACL / CS author-year without parens: "Author1, Author2. 2022. Title here. In Proceedings..."
+    m_acl = re.match(r"^.+?\.\s*(?:19|20)\d{2}[a-z]?\.\s+([A-Z][^.?!]{8,220}?)(?:[.?!]|\s+(?:In\s+|Proceedings|Advances|arXiv|CoRR|Preprint))", no_num)
+    if m_acl:
+        return m_acl.group(1).strip().rstrip(",.")
+    # NeurIPS / ACL / LNCS period-delimited: "Author1, Author2, and Author3. Title here. Venue / arXiv..."
+    # Require end of author block NOT to be a single-letter initial like "J."
+    m_nips = re.match(
+        r"^.+?(?<![A-Z])\.\s+([A-Z][^.]{8,220}?)\.\s+(?:In\s+|Proc\.|Proceedings|Advances|arXiv|CoRR|IEEE|ACM|Springer|ICLR|ICML|NeurIPS|ACL|EMNLP|Transactions|Journal|Machine\s+Learning|Theoretical\s+Computer|Neural\s+[Cc]omputation|Artificial\s+Intelligence|MIT\s+Press|\d{4}\b)",
+        no_num,
+    )
+    if m_nips:
+        return m_nips.group(1).strip()
     return None
 
 
@@ -371,35 +507,80 @@ async def _tier2_lookup_async(
     db: CacheDB,
     use_network: bool = True,
     venue_url: Optional[str] = None,
+    pmid: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Tier 2 async verification: OpenAlex -> CrossRef -> DBLP -> Official Venue URL."""
+    """Tier 2 async verification: PubMed (if PMID) -> OpenAlex -> CrossRef -> DBLP -> arXiv -> Official Venue URL."""
     norm_t = normalize_author(title)
-    if len(norm_t.split()) < 3:
+    if len(norm_t.split()) < 3 and not pmid:
         return None
-    cache_key = f"tier2_v2::{norm_t}::{year or ''}::{venue_url or ''}"
-    cached = db.get_search(cache_key)
+    cache_key = f"tier2_v3::{norm_t}::{year or ''}::{venue_url or ''}::{pmid or ''}"
+    cached = db.get_citation_metadata(cache_key) or db.get_search(cache_key)
     if cached is not None:
-        return None if cached.get("_not_found") else cached
+        if cached.get("_rate_limited"):
+            cached = None
+        else:
+            return None if cached.get("_not_found") else cached
     if not use_network:
         return None
 
+    clean_200_providers = 0
+    provider_rate_limited = False
+
+    if pmid:
+        async with sem:
+            pm_params: Dict[str, Any] = {"db": "pubmed", "id": pmid, "retmode": "json"}
+            ncbi_key = (os.getenv("NCBI_API_KEY") or "").strip()
+            if ncbi_key:
+                pm_params["api_key"] = ncbi_key
+            pm_resp, rl = await _async_get_with_backoff(
+                client,
+                "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
+                params=pm_params,
+            )
+            if rl:
+                provider_rate_limited = True
+            if pm_resp is not None and pm_resp.status_code == 200:
+                clean_200_providers += 1
+                try:
+                    rec = (pm_resp.json().get("result") or {}).get(str(pmid)) or {}
+                    pm_title = (rec.get("title") or "").strip().rstrip(".")
+                    pm_authors = [a.get("name", "") for a in (rec.get("authors") or [])[:6] if a.get("name")]
+                    pm_year_m = re.search(r"\b(19|20)\d{2}\b", rec.get("pubdate") or "")
+                    pm_year = int(pm_year_m.group(0)) if pm_year_m else year
+                    if pm_title and (_title_similarity(title, pm_title) >= 0.72 or _author_matches_list(normalize_author(surname or ""), pm_authors)):
+                        hit = {
+                            "title": pm_title,
+                            "year": pm_year,
+                            "authors": pm_authors,
+                            "doi": None,
+                            "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
+                            "source": "pubmed",
+                            "status_note": f"Verified via PubMed (PMID: {pmid})",
+                        }
+                        db.set_citation_metadata(cache_key, hit)
+                        db.set_search(cache_key, hit)
+                        return hit
+                except Exception:
+                    pass
+
     norm_surname = normalize_author(surname) if surname else ""
     clean_title = re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", _normalize_curly(title))).strip()
-    oa_cands: List[Dict[str, Any]] = []
+    best: Optional[Dict[str, Any]] = None
 
+    # Fast-path waterfall: (1) OpenAlex first, fall back to CrossRef/DBLP/arXiv ONLY on miss
+    oa_cands: List[Dict[str, Any]] = []
     async with sem:
-        try:
-            resp = await client.get(
-                "https://api.openalex.org/works",
-                params={
-                    "search": clean_title[:160],
-                    "per-page": 5,
-                    "mailto": OPENALEX_MAILTO,
-                    "select": "doi,title,publication_year,authorships",
-                },
-            )
-            if resp.status_code == 200:
-                for w in resp.json().get("results", []) or []:
+        oa_resp, oa_rl = await _async_get_with_backoff(
+            client,
+            "https://api.openalex.org/works",
+            params=_openalex_params({"search": f"{clean_title[:160]} {norm_surname}".strip(), "per-page": 5}),
+        )
+        if oa_rl:
+            provider_rate_limited = True
+        if oa_resp is not None and oa_resp.status_code == 200:
+            clean_200_providers += 1
+            try:
+                for w in oa_resp.json().get("results", []) or []:
                     w_title = (w.get("title") or "").strip()
                     w_doi = _clean_doi(w.get("doi") or "")
                     w_year = w.get("publication_year")
@@ -417,20 +598,24 @@ async def _tier2_lookup_async(
                             "url": f"https://doi.org/{w_doi}" if w_doi else None,
                             "source": "scholarly_index",
                         })
-        except Exception:
-            pass
+            except Exception:
+                pass
+    best = _best_tier2_match(oa_cands, title, norm_surname, year, min_sim=0.72)
 
-    best = _best_tier2_match(oa_cands, title, norm_surname, year)
     if best is None:
         cr_cands: List[Dict[str, Any]] = []
         async with sem:
-            try:
-                bib_q = f"{clean_title[:140]} {norm_surname} {year or ''}".strip()
-                cr_resp = await client.get(
-                    "https://api.crossref.org/works",
-                    params={"query.bibliographic": bib_q, "rows": 5, "mailto": OPENALEX_MAILTO},
-                )
-                if cr_resp.status_code == 200:
+            bib_q = f"{clean_title[:140]} {norm_surname} {year or ''}".strip()
+            cr_resp, cr_rl = await _async_get_with_backoff(
+                client,
+                "https://api.crossref.org/works",
+                params={"query.bibliographic": bib_q, "rows": 5, "mailto": OPENALEX_MAILTO},
+            )
+            if cr_rl:
+                provider_rate_limited = True
+            if cr_resp is not None and cr_resp.status_code == 200:
+                clean_200_providers += 1
+                try:
                     for item in cr_resp.json().get("message", {}).get("items", []) or []:
                         titles = item.get("title") or []
                         c_title = titles[0].strip() if titles else ""
@@ -450,9 +635,9 @@ async def _tier2_lookup_async(
                                 "url": f"https://doi.org/{c_doi}" if c_doi else None,
                                 "source": "scholarly_index",
                             })
-            except Exception:
-                pass
-        best = _best_tier2_match(cr_cands, title, norm_surname, year)
+                except Exception:
+                    pass
+        best = _best_tier2_match(cr_cands, title, norm_surname, year, min_sim=0.75)
 
     if best is None:
         dblp_cands: List[Dict[str, Any]] = []
@@ -497,69 +682,81 @@ async def _tier2_lookup_async(
     if best is None:
         arxiv_cands: List[Dict[str, Any]] = []
         async with sem:
-            try:
-                ax_q = f"{clean_title[:140]} {norm_surname}".strip()
-                ax_resp = await client.get(
+            ax_terms = [t for t in re.findall(r"[a-zA-Z0-9]{3,}", f"{clean_title[:140]} {norm_surname}")][:5]
+            if ax_terms:
+                ax_q = " AND ".join(f"all:{t}" for t in ax_terms)
+                ax_resp, rl = await _async_get_with_backoff(
+                    client,
                     "https://export.arxiv.org/api/query",
-                    params={"search_query": f"all:{ax_q}", "max_results": 3},
+                    params={"search_query": ax_q, "max_results": 3, "sortBy": "relevance", "sortOrder": "descending"},
                 )
-                if ax_resp.status_code == 200 and ax_resp.text:
-                    root = ET.fromstring(ax_resp.text)
-                    ns = {"atom": "http://www.w3.org/2005/Atom"}
-                    for entry in root.findall("atom:entry", ns):
-                        t_el = entry.find("atom:title", ns)
-                        id_el = entry.find("atom:id", ns)
-                        pub_el = entry.find("atom:published", ns)
-                        a_title = re.sub(r"\s+", " ", (t_el.text or "")).strip() if t_el is not None else ""
-                        a_doi = None
-                        a_url = None
-                        if id_el is not None and id_el.text:
-                            m_ax = re.search(r"arxiv\.org/abs/([^\s/]+)", id_el.text)
-                            if m_ax:
-                                ax_id = re.sub(r"v\d+$", "", m_ax.group(1))
-                                a_doi = f"10.48550/arXiv.{ax_id}"
-                                a_url = f"https://arxiv.org/abs/{ax_id}"
-                        a_year = None
-                        if pub_el is not None and pub_el.text and len(pub_el.text) >= 4 and pub_el.text[:4].isdigit():
-                            a_year = int(pub_el.text[:4])
-                        a_authors = [
-                            (au.find("atom:name", ns).text or "").strip()
-                            for au in entry.findall("atom:author", ns)[:6]
-                            if au.find("atom:name", ns) is not None
-                        ]
-                        if a_title:
-                            arxiv_cands.append({
-                                "title": a_title,
-                                "year": a_year,
-                                "authors": [a for a in a_authors if a],
-                                "doi": a_doi,
-                                "url": a_url,
-                                "source": "arxiv",
-                                "status_note": "Verified via arXiv preprint index",
-                            })
-            except Exception:
-                pass
+                if rl:
+                    provider_rate_limited = True
+                if ax_resp is not None and ax_resp.status_code == 200 and ax_resp.text:
+                    clean_200_providers += 1
+                    try:
+                        root = ET.fromstring(ax_resp.text)
+                        ns = {"atom": "http://www.w3.org/2005/Atom"}
+                        for entry in root.findall("atom:entry", ns):
+                            t_el = entry.find("atom:title", ns)
+                            id_el = entry.find("atom:id", ns)
+                            pub_el = entry.find("atom:published", ns)
+                            a_title = re.sub(r"\s+", " ", (t_el.text or "")).strip() if t_el is not None else ""
+                            a_doi = None
+                            a_url = None
+                            if id_el is not None and id_el.text:
+                                m_ax = re.search(r"arxiv\.org/abs/([^\s/]+)", id_el.text)
+                                if m_ax:
+                                    ax_id = re.sub(r"v\d+$", "", m_ax.group(1))
+                                    a_doi = f"10.48550/arXiv.{ax_id}"
+                                    a_url = f"https://arxiv.org/abs/{ax_id}"
+                            a_year = None
+                            if pub_el is not None and pub_el.text and len(pub_el.text) >= 4 and pub_el.text[:4].isdigit():
+                                a_year = int(pub_el.text[:4])
+                            a_authors = [
+                                (au.find("atom:name", ns).text or "").strip()
+                                for au in entry.findall("atom:author", ns)[:6]
+                                if au.find("atom:name", ns) is not None
+                            ]
+                            if a_title:
+                                arxiv_cands.append({
+                                    "title": a_title,
+                                    "year": a_year,
+                                    "authors": [a for a in a_authors if a],
+                                    "doi": a_doi,
+                                    "url": a_url,
+                                    "source": "arxiv",
+                                    "status_note": "Verified via arXiv preprint index",
+                                })
+                    except Exception:
+                        pass
         best = _best_tier2_match(arxiv_cands, title, norm_surname, year, min_sim=0.78)
 
     if best is None and venue_url:
         best = await _verify_venue_url_async(client, sem, venue_url, title, norm_surname, year, db)
 
     if best is not None:
+        db.set_citation_metadata(cache_key, best)
         db.set_search(cache_key, best)
         return best
 
-    return None
+    if provider_rate_limited and clean_200_providers < 2:
+        return {"_rate_limited": True}
+    if clean_200_providers >= 2:
+        return {"_confirmed_absent": True}
+    return {"_inconclusive": True}
 
 
 async def _run_tier2_batch_async(
     targets: List[Dict[str, Any]],
     db: CacheDB,
     use_network: bool,
+    timeout_sec: float = 16.0,
 ) -> Dict[str, Optional[Dict[str, Any]]]:
-    sem = asyncio.Semaphore(10)
+    sem = asyncio.Semaphore(8)
     results: Dict[str, Optional[Dict[str, Any]]] = {}
     headers = {"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}
-    async with httpx.AsyncClient(timeout=6.0, headers=headers) as client:
+    async with httpx.AsyncClient(timeout=3.5, headers=headers) as client:
         async def _one(item: Dict[str, Any]) -> None:
             rid = item["ref_id"]
             try:
@@ -572,6 +769,7 @@ async def _run_tier2_batch_async(
                     db,
                     use_network,
                     venue_url=item.get("venue_url"),
+                    pmid=item.get("pmid"),
                 )
             except Exception:
                 results[rid] = None
@@ -579,26 +777,34 @@ async def _run_tier2_batch_async(
         try:
             await asyncio.wait_for(
                 asyncio.gather(*[_one(t) for t in targets], return_exceptions=True),
-                timeout=45.0,
+                timeout=max(1.0, timeout_sec),
             )
         except asyncio.TimeoutError:
             pass
+    for t in targets:
+        if t["ref_id"] not in results:
+            results[t["ref_id"]] = {"_timeout": True}
     return results
+
+
+import contextvars
+_TIER2_TIMEOUT_VAR: contextvars.ContextVar[float] = contextvars.ContextVar("_tier2_timeout", default=16.0)
 
 
 def _run_tier2_batch(
     targets: List[Dict[str, Any]],
     db: CacheDB,
-    use_network: bool,
+    use_network: bool = True,
 ) -> Dict[str, Optional[Dict[str, Any]]]:
     if not targets:
         return {}
+    timeout_sec = _TIER2_TIMEOUT_VAR.get()
     try:
         asyncio.get_running_loop()
         with ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(asyncio.run, _run_tier2_batch_async(targets, db, use_network)).result(timeout=46.0)
+            return pool.submit(asyncio.run, _run_tier2_batch_async(targets, db, use_network, timeout_sec=timeout_sec)).result(timeout=max(5.0, timeout_sec + 5.0))
     except RuntimeError:
-        return asyncio.run(_run_tier2_batch_async(targets, db, use_network))
+        return asyncio.run(_run_tier2_batch_async(targets, db, use_network, timeout_sec=timeout_sec))
 
 
 def _tier2_lookup_by_title(
@@ -632,8 +838,14 @@ def _extract_surname_from_ref(raw_ref: str) -> Optional[str]:
             if words and re.match(r"^[A-Z]\.", seg):
                 return normalize_author(words[-1])
         return normalize_author(seg)
+    # Vancouver / AMA: "Stroop JR." or "Augustin A,"
+    m_van_auth = re.match(r"^([A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]+)\s+[A-Z]{1,3}(?:,|\.)", cleaned)
+    if m_van_auth:
+        return normalize_author(m_van_auth.group(1))
     # IEEE: first author segment before first comma or " and ", strip leading initials "X. Y."
     first_seg = re.split(r",|\s+and\s+", cleaned, maxsplit=1)[0].strip()
+    if len(first_seg.split()) > 5:
+        first_seg = first_seg.split(". ")[0].strip()
     first_seg = re.sub(r"\s+et\s+al\.?$", "", first_seg, flags=re.IGNORECASE).strip()
     first_seg = re.sub(r"^(?:[A-Z\u00C0-\u024F]\.\s*)+", "", first_seg).strip()
     words = re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", first_seg)
@@ -674,7 +886,7 @@ def _is_non_doi_source(raw_entry: str) -> bool:
     has_url = bool(re.search(r"https?://", raw_entry, re.IGNORECASE))
     has_academic_markers = bool(
         re.search(
-            r"\b(?:proceedings|conference|symposium|transactions|journal|arxiv|vol\.|pp\.|issue|springer|elsevier|ieee|acm)\b",
+            r"\b(?:proceedings|proc\.|conference|symposium|transactions|journal|arxiv|jmlr|uai|icml|neurips|nips|iclr|aaai|vol\.|pp\.|pages|issue|springer|elsevier|ieee|acm)\b",
             raw_entry,
             re.IGNORECASE,
         )
@@ -699,7 +911,7 @@ def _batch_lookup_dois(
             dedup_map[clean.lower()] = clean
 
     for clean in dedup_map.values():
-        cached = db.get_doi(clean)
+        cached = db.get_citation_metadata(f"doi::{clean.lower()}") or db.get_doi(clean)
         if cached is not None:
             results[clean] = None if cached.get("_not_found") else cached
         else:
@@ -711,19 +923,18 @@ def _batch_lookup_dois(
         return results
 
     with httpx.Client(timeout=10.0, headers={"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}) as client:
-        for i in range(0, len(uncached), 50):
-            batch = uncached[i : i + 50]
+        for i in range(0, len(uncached), 40):
+            batch = uncached[i : i + 40]
             filter_val = "|".join(f"https://doi.org/{d}" for d in batch)
             oa_found: Dict[str, Dict[str, Any]] = {}
             try:
                 resp = client.get(
                     "https://api.openalex.org/works",
-                    params={
+                    params=_openalex_params({
                         "filter": f"doi:{filter_val}",
-                        "per-page": 50,
-                        "mailto": OPENALEX_MAILTO,
+                        "per-page": 40,
                         "select": "id,doi,title,publication_year,authorships",
-                    },
+                    }),
                 )
                 if resp.status_code == 200:
                     for w in resp.json().get("results", []):
@@ -741,71 +952,225 @@ def _batch_lookup_dois(
                                 "source": "openalex",
                             }
                             oa_found[w_doi.lower()] = payload
+                            db.set_citation_metadata(f"doi::{w_doi.lower()}", payload)
                             db.set_doi(w_doi, payload)
                             results[w_doi] = payload
             except Exception:
                 pass
 
-            # Direct OpenAlex single-work lookup before CrossRef fallback on 404
-            for d in batch:
-                if d.lower() in oa_found:
-                    continue
-                direct_oa = None
-                try:
-                    oa_single = client.get(
-                        f"https://api.openalex.org/works/https://doi.org/{d}",
-                        params={"mailto": OPENALEX_MAILTO},
-                    )
-                    if oa_single.status_code == 200:
-                        w = oa_single.json()
-                        direct_oa = {
-                            "title": w.get("title"),
-                            "year": w.get("publication_year"),
-                            "authors": [
-                                a.get("author", {}).get("display_name", "")
-                                for a in (w.get("authorships") or [])[:6]
-                                if a.get("author", {}).get("display_name")
-                            ],
-                            "url": f"https://doi.org/{d}",
-                            "source": "scholarly_index",
-                        }
-                        db.set_doi(d, direct_oa)
-                        results[d] = direct_oa
-                        continue
-                except Exception:
-                    pass
+            # Parallel fallback lookup for DOIs missed in batch (skip arXiv DOIs handled by _batch_verify_arxiv_ids)
+            missed_dois = [
+                d for d in batch
+                if d.lower() not in oa_found and not d.lower().startswith("10.48550/arxiv.")
+            ]
+            if missed_dois:
+                from concurrent.futures import ThreadPoolExecutor
 
-                cr_payload = None
-                try:
-                    cr_resp = client.get(f"https://api.crossref.org/works/{d}")
-                    if cr_resp.status_code == 200:
-                        msg = cr_resp.json().get("message", {})
-                        titles = msg.get("title") or []
-                        title = titles[0] if titles else None
-                        issued = msg.get("issued", {}).get("date-parts", [[None]])
-                        year = issued[0][0] if issued and issued[0] else None
-                        authors = [
-                            f"{a.get('given', '')} {a.get('family', '')}".strip()
-                            for a in (msg.get("author") or [])[:6]
-                        ]
-                        cr_payload = {
-                            "title": title,
-                            "year": year,
-                            "authors": [a for a in authors if a],
-                            "url": f"https://doi.org/{d}",
-                            "source": "scholarly_index",
-                        }
-                        db.set_doi(d, cr_payload)
-                        results[d] = cr_payload
-                    elif cr_resp.status_code == 404:
-                        db.set_doi(d, {"_not_found": True})
-                        results[d] = None
-                    else:
-                        results[d] = None
-                except Exception:
-                    results[d] = None
+                def _lookup_one_doi(d: str) -> Tuple[str, Optional[Dict[str, Any]], bool]:
+                    try:
+                        with httpx.Client(timeout=4.0, headers={"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}) as c_one:
+                            oa_single = c_one.get(
+                                f"https://api.openalex.org/works/https://doi.org/{d}",
+                                params=_openalex_params({}),
+                            )
+                            if oa_single.status_code == 200:
+                                w = oa_single.json()
+                                return d, {
+                                    "title": w.get("title"),
+                                    "year": w.get("publication_year"),
+                                    "authors": [
+                                        a.get("author", {}).get("display_name", "")
+                                        for a in (w.get("authorships") or [])[:6]
+                                        if a.get("author", {}).get("display_name")
+                                    ],
+                                    "url": f"https://doi.org/{d}",
+                                    "source": "scholarly_index",
+                                }, False
+                            cr_resp = c_one.get(f"https://api.crossref.org/works/{d}", params={"mailto": OPENALEX_MAILTO})
+                            if cr_resp.status_code == 200:
+                                msg = cr_resp.json().get("message", {})
+                                titles = msg.get("title") or []
+                                issued = msg.get("issued", {}).get("date-parts", [[None]])
+                                authors = [
+                                    f"{a.get('given', '')} {a.get('family', '')}".strip()
+                                    for a in (msg.get("author") or [])[:6]
+                                ]
+                                return d, {
+                                    "title": titles[0] if titles else None,
+                                    "year": issued[0][0] if issued and issued[0] else None,
+                                    "authors": [a for a in authors if a],
+                                    "url": f"https://doi.org/{d}",
+                                    "source": "scholarly_index",
+                                }, False
+                            if cr_resp.status_code == 404:
+                                return d, None, True
+                    except Exception:
+                        pass
+                    return d, None, False
+
+                with ThreadPoolExecutor(max_workers=6) as pool:
+                    for d_res, payload_res, is_404 in pool.map(_lookup_one_doi, missed_dois[:16]):
+                        if payload_res:
+                            db.set_doi(d_res, payload_res)
+                            results[d_res] = payload_res
+                        elif is_404:
+                            db.set_doi(d_res, {"_not_found": True})
+                            results[d_res] = None
+                        else:
+                            results[d_res] = None
 
     return results
+
+
+def _batch_verify_arxiv_ids(
+    arxiv_dois: List[str],
+    db: CacheDB,
+    use_network: bool = True,
+) -> Dict[str, Optional[Dict[str, Any]]]:
+    """Batch-verify arXiv IDs (10.48550/arXiv.XXXX.XXXXX) via export.arxiv.org id_list= in 1 HTTP call."""
+    results: Dict[str, Optional[Dict[str, Any]]] = {}
+    id_to_doi: Dict[str, str] = {}
+    uncached_ids: List[str] = []
+
+    for d in arxiv_dois:
+        m = re.match(r"^10\.48550/arXiv\.(.+)$", d, re.IGNORECASE)
+        if not m:
+            continue
+        ax_id = re.sub(r"v\d+$", "", m.group(1).strip())
+        canonical_doi = f"10.48550/arXiv.{ax_id}"
+        cached = db.get_citation_metadata(f"doi::{canonical_doi.lower()}") or db.get_doi(canonical_doi)
+        if cached is not None and not cached.get("_not_found"):
+            results[d] = cached
+        else:
+            id_to_doi[ax_id] = d
+            uncached_ids.append(ax_id)
+
+    if not uncached_ids or not use_network:
+        return results
+
+    with httpx.Client(timeout=10.0, headers={"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}) as client:
+        for i in range(0, len(uncached_ids), 40):
+            batch = uncached_ids[i : i + 40]
+            try:
+                resp = client.get(
+                    "https://export.arxiv.org/api/query",
+                    params={"id_list": ",".join(batch), "max_results": len(batch)},
+                )
+                if resp.status_code != 200 or not resp.text:
+                    continue
+                root = ET.fromstring(resp.text)
+                ns = {"atom": "http://www.w3.org/2005/Atom"}
+                for entry in root.findall("atom:entry", ns):
+                    id_el = entry.find("atom:id", ns)
+                    t_el = entry.find("atom:title", ns)
+                    pub_el = entry.find("atom:published", ns)
+                    if id_el is None or not id_el.text or t_el is None or not t_el.text:
+                        continue
+                    m_id = re.search(r"arxiv\.org/abs/([^\s/]+)", id_el.text)
+                    if not m_id:
+                        continue
+                    ax_id = re.sub(r"v\d+$", "", m_id.group(1).strip())
+                    a_title = re.sub(r"\s+", " ", t_el.text).strip()
+                    if not a_title or a_title.lower() == "error":
+                        continue
+                    a_year = int(pub_el.text[:4]) if (pub_el is not None and pub_el.text and pub_el.text[:4].isdigit()) else None
+                    a_authors = [
+                        (au.find("atom:name", ns).text or "").strip()
+                        for au in entry.findall("atom:author", ns)[:6]
+                        if au.find("atom:name", ns) is not None
+                    ]
+                    canonical_doi = f"10.48550/arXiv.{ax_id}"
+                    payload = {
+                        "title": a_title,
+                        "year": a_year,
+                        "authors": [a for a in a_authors if a],
+                        "url": f"https://arxiv.org/abs/{ax_id}",
+                        "source": "arxiv",
+                        "status_note": "Verified via arXiv ID registry",
+                    }
+                    db.set_doi(canonical_doi, payload)
+                    db.set_citation_metadata(f"doi::{canonical_doi.lower()}", payload)
+                    orig_d = id_to_doi.get(ax_id)
+                    if orig_d:
+                        results[orig_d] = payload
+            except Exception:
+                continue
+    return results
+
+
+def _batch_check_openalex_references(
+    items: List[Dict[str, Any]],
+    db: CacheDB,
+    use_network: bool = True,
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, str]]:
+    """
+    Primary Tier-1 batch verifier via POST https://api.openalex.org/references/check.
+    Returns (verified_map[ref_id -> metadata], status_map[ref_id -> 'uncertain'|'not_found']).
+    """
+    import hashlib
+
+    verified_map: Dict[str, Dict[str, Any]] = {}
+    status_map: Dict[str, str] = {}
+    uncached: List[Dict[str, Any]] = []
+
+    for it in items:
+        if "openreview.net" in (it.get("venue_url") or "").lower() or "openreview.net" in it["raw_text"].lower():
+            continue
+        rid = it["ref_id"]
+        raw = it["raw_text"].strip()
+        ckey = f"oarefcheck::{hashlib.sha256(raw.encode('utf-8')).hexdigest()}"
+        cached = db.get_citation_metadata(ckey)
+        if cached is not None:
+            if cached.get("_oa_status"):
+                status_map[rid] = str(cached["_oa_status"])
+            else:
+                verified_map[rid] = cached
+        else:
+            uncached.append(it)
+
+    if not uncached or not use_network or not (os.getenv("OPENALEX_API_KEY") or "").strip():
+        return verified_map, status_map
+
+    with httpx.Client(
+        timeout=15.0,
+        headers={"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"},
+    ) as client:
+        for i in range(0, len(uncached), 100):
+            batch = uncached[i : i + 100]
+            try:
+                resp = client.post(
+                    "https://api.openalex.org/references/check",
+                    params=_openalex_params({}),
+                    json={"references": [x["raw_text"][:500] for x in batch]},
+                )
+                if resp.status_code != 200:
+                    continue
+                res_list = resp.json().get("results") or []
+                for it, r_obj in zip(batch, res_list):
+                    rid = it["ref_id"]
+                    raw = it["raw_text"].strip()
+                    ckey = f"oarefcheck::{hashlib.sha256(raw.encode('utf-8')).hexdigest()}"
+                    st = str(r_obj.get("status") or "").lower()
+                    wk = r_obj.get("work") or {}
+                    if st == "found" and wk.get("title"):
+                        w_doi = _clean_doi(wk.get("doi") or "")
+                        payload = {
+                            "title": (wk.get("title") or "").strip(),
+                            "year": wk.get("publication_year"),
+                            "authors": [a for a in (wk.get("authors") or [])[:6] if a],
+                            "doi": w_doi or None,
+                            "url": f"https://doi.org/{w_doi}" if w_doi else wk.get("id"),
+                            "source": "openalex_refcheck",
+                            "status_note": "Verified via scholarly reference index",
+                        }
+                        db.set_citation_metadata(ckey, payload)
+                        verified_map[rid] = payload
+                    elif st in {"uncertain", "not_found"}:
+                        db.set_citation_metadata(ckey, {"_oa_status": st})
+                        status_map[rid] = st
+            except Exception:
+                continue
+    return verified_map, status_map
 
 
 def _extract_quoted_title(raw_ref: str) -> Optional[str]:
@@ -845,13 +1210,12 @@ def _suggest_replacements(
                 with httpx.Client(timeout=8.0) as client:
                     resp = client.get(
                         "https://api.openalex.org/works",
-                        params={
+                        params=_openalex_params({
                             "search": query,
                             "filter": "type:article|preprint,is_paratext:false",
                             "per-page": 6,
-                            "mailto": OPENALEX_MAILTO,
                             "select": "doi,title,publication_year,authorships,type",
-                        },
+                        }),
                     )
                     if resp.status_code == 200:
                         works = resp.json().get("results", [])
@@ -916,8 +1280,10 @@ def audit_citations(
     grobid_linked_refs: Optional[List[str]] = None,
     elements: Optional[List[DocumentElement]] = None,
     grobid_citations: Optional[List[Dict[str, Any]]] = None,
+    detected_style_label: Optional[str] = None,
 ) -> Tuple[List[ReferenceEntry], List[CitationIssue], Optional[float]]:
     """Audit DOIs, orphan/unused citations, and IEEE/APA 7th style compliance using PROSE-only blocks."""
+    audit_t0 = time.perf_counter()
     active_db = db or cache_db
     body_sections = [s for s in sections if s.name.lower() != "references"]
     if elements:
@@ -934,6 +1300,14 @@ def audit_citations(
         ]
     ref_sections = [s for s in sections if s.name.lower() == "references"]
     ref_text = "\n".join(s.text for s in ref_sections)
+    resolved_style_label = detected_style_label
+    if not resolved_style_label:
+        if citation_style == "ieee":
+            resolved_style_label = "IEEE"
+        else:
+            _, resolved_style_label = detect_citation_style_detail(
+                "\n".join(p_txt for _, p_txt, _ in prose_blocks), ref_text
+            )
 
     raw_refs = _extract_references_list(ref_text)
     dois_to_lookup: List[str] = []
@@ -955,6 +1329,11 @@ def audit_citations(
             c_plain = _clean_doi(doi_m.group(0))
             if c_plain and c_plain not in doi_candidates:
                 doi_candidates.append(c_plain)
+        ax_m = re.search(r"(?:arXiv:|abs/)(\d{4}\.\d{4,5})", raw_entry, re.IGNORECASE)
+        if ax_m:
+            ax_doi = f"10.48550/arXiv.{ax_m.group(1)}"
+            if ax_doi not in doi_candidates:
+                doi_candidates.append(ax_doi)
         doi = doi_candidates[0] if doi_candidates else None
         for c_doi in doi_candidates:
             if c_doi.lower() not in seen_ref_dois:
@@ -991,6 +1370,8 @@ def audit_citations(
         extracted_title = _extract_title_from_ref(raw_entry)
         ref_class = classify_reference_category(raw_entry, doi)
         venue_url = _extract_trusted_venue_url(raw_entry)
+        m_pmid = re.search(r"\bPMID:\s*(\d{5,10})\b", raw_entry, re.IGNORECASE)
+        pmid = m_pmid.group(1) if m_pmid else None
         parsed_refs.append(
             {
                 "ref_id": ref_id,
@@ -999,6 +1380,7 @@ def audit_citations(
                 "doi": doi,
                 "doi_candidates": doi_candidates,
                 "venue_url": venue_url,
+                "pmid": pmid,
                 "ref_class": ref_class,
                 "extracted_title": extracted_title,
                 "year": year,
@@ -1014,18 +1396,65 @@ def audit_citations(
 
     doi_meta_map = _batch_lookup_dois(dois_to_lookup, active_db, use_network=use_network)
 
-    # Agent 2 gating: skip Tier-2 scholarly search for legal/standard/web and software/dataset references
-    tier2_targets = [
-        item for item in parsed_refs
-        if not item["doi"]
-        and item.get("extracted_title")
-        and item["ref_class"] in {"scholarly_article", "book_or_chapter"}
+    # Batched direct arXiv ID verification for any arXiv DOIs missed by OpenAlex/CrossRef
+    missing_arxiv_dois = [
+        d for d in dois_to_lookup
+        if d.lower().startswith("10.48550/arxiv.") and not doi_meta_map.get(d)
     ]
-    tier2_results = _run_tier2_batch(tier2_targets, active_db, use_network)
+    if missing_arxiv_dois:
+        arxiv_map = _batch_verify_arxiv_ids(missing_arxiv_dois, active_db, use_network=use_network)
+        for d, meta in arxiv_map.items():
+            if meta:
+                doi_meta_map[d] = meta
 
-    # Agent 1: Full-manuscript PROSE + bibliography citation mapping (when network/LLM enabled)
+    # Primary Tier-1 batch reference check via OpenAlex /references/check for all scholarly refs
+    scholarly_only = [
+        item for item in parsed_refs
+        if item["ref_class"] == "scholarly_article"
+    ]
+    oa_ref_verified, oa_ref_status = _batch_check_openalex_references(
+        scholarly_only, active_db, use_network=use_network
+    )
+
+    # Agent 2 gating: skip Tier-2 scholarly search for refs already verified by OpenAlex batch check or DOI/arXiv
+    tier2_targets = []
+    for item in parsed_refs:
+        rid = item["ref_id"]
+        if rid in oa_ref_verified:
+            continue
+        if item["doi"] and doi_meta_map.get(item["doi"]):
+            continue
+        if item["ref_class"] not in {"scholarly_article", "book_or_chapter"}:
+            continue
+        q_title = item.get("extracted_title")
+        if not q_title and item["ref_class"] == "scholarly_article":
+            cleaned = DOI_REGEX.sub("", item["raw_text"])
+            cleaned = re.sub(r"https?://\S+", "", cleaned)
+            cleaned = re.sub(r"^\s*(?:\[\d+\]|\d+\.)\s*", "", cleaned).strip()
+            if len(cleaned.split()) >= 5:
+                q_title = cleaned[:160]
+        if q_title:
+            tier2_targets.append({**item, "extracted_title": q_title})
+    remaining_tier2 = max(0.0, 20.0 - (time.perf_counter() - audit_t0))
+    if tier2_targets and use_network and remaining_tier2 <= 0.5:
+        tier2_results = {t["ref_id"]: {"_timeout": True} for t in tier2_targets}
+    else:
+        tok = _TIER2_TIMEOUT_VAR.set(remaining_tier2 if use_network else 16.0)
+        try:
+            tier2_results = _run_tier2_batch(tier2_targets, active_db, use_network)
+        finally:
+            _TIER2_TIMEOUT_VAR.reset(tok)
+    for rid, meta in oa_ref_verified.items():
+        tier2_results[rid] = meta
+        if not any(it["ref_id"] == rid and it["doi"] for it in parsed_refs):
+            continue
+        for it in parsed_refs:
+            if it["ref_id"] == rid and it["doi"] and not doi_meta_map.get(it["doi"]):
+                doi_meta_map[it["doi"]] = meta
+
+    # Agent 1: Full-manuscript PROSE + bibliography citation mapping (respecting 25s citation audit budget)
     agent1_result: Optional[Dict[str, Any]] = None
-    if use_network and prose_blocks and parsed_refs:
+    if use_network and prose_blocks and parsed_refs and (time.perf_counter() - audit_t0) < 16.0:
         prose_joined = "\n\n".join(p_txt for _, p_txt, _ in prose_blocks)
         numbered_refs = [(p["ref_id"], p["raw_text"]) for p in parsed_refs]
         agent1_result = run_citation_mapping_agent(prose_joined, numbered_refs, db=active_db)
@@ -1090,32 +1519,33 @@ def audit_citations(
                             base_off + m.end(),
                             p_text[ctx_start:ctx_end],
                         )
-        # Parenthetical semicolon multi-citations + bracketed acronym stripping
-        for m in APA_PAREN_GROUP_REGEX.finditer(p_text):
-            inner = m.group(1)
-            for part in inner.split(";"):
-                item_m = APA_CITE_ITEM_REGEX.match(part)
-                if not item_m:
-                    continue
-                raw_lead = re.split(r"\s+(?:&|and\b|et\s+al\.?)", item_m.group(1), maxsplit=1)[0].strip()
-                raw_lead = re.sub(r"^(?:In|See(?:\s+also)?|cf\.|e\.g\.|compare)\s+", "", raw_lead, flags=re.IGNORECASE).strip()
-                alt_acro = ""
-                m_brk = re.search(r"\[([A-Za-z]{2,12})\]", raw_lead)
-                if m_brk:
-                    alt_acro = m_brk.group(1).lower()
-                    raw_lead = re.sub(r"\s*\[[A-Za-z0-9]{2,12}\]\s*", " ", raw_lead).strip()
-                author_norm = normalize_author(raw_lead)
-                years_list = [y.strip().lower() for y in item_m.group(2).split(",") if y.strip()]
-                for yr_label in years_list:
-                    in_text_apa.append((
-                        m.group(0),
-                        author_norm,
-                        yr_label,
-                        base_off + m.start(),
-                        base_off + m.end(),
-                        False,
-                        alt_acro,
-                    ))
+        # Parenthetical & square-bracket semicolon multi-citations + bracketed acronym stripping
+        for grp_rx in (APA_PAREN_GROUP_REGEX, APA_BRACKET_GROUP_REGEX):
+            for m in grp_rx.finditer(p_text):
+                inner = m.group(1)
+                for part in inner.split(";"):
+                    item_m = APA_CITE_ITEM_REGEX.match(part)
+                    if not item_m:
+                        continue
+                    raw_lead = re.split(r"\s+(?:&|and\b|et\s+al\.?)", item_m.group(1), maxsplit=1)[0].strip()
+                    raw_lead = re.sub(r"^(?:In|See(?:\s+also)?|cf\.|e\.g\.|compare)\s+", "", raw_lead, flags=re.IGNORECASE).strip()
+                    alt_acro = ""
+                    m_brk = re.search(r"\[([A-Za-z]{2,12})\]", raw_lead)
+                    if m_brk:
+                        alt_acro = m_brk.group(1).lower()
+                        raw_lead = re.sub(r"\s*\[[A-Za-z0-9]{2,12}\]\s*", " ", raw_lead).strip()
+                    author_norm = normalize_author(raw_lead)
+                    years_list = [y.strip().lower() for y in item_m.group(2).split(",") if y.strip()]
+                    for yr_label in years_list:
+                        in_text_apa.append((
+                            m.group(0),
+                            author_norm,
+                            yr_label,
+                            base_off + m.start(),
+                            base_off + m.end(),
+                            False,
+                            alt_acro,
+                        ))
         if not grobid_citations:
             # Legal case narrative citations: In Moffatt v. Air Canada (2024)
             for m in APA_LEGAL_NARRATIVE_REGEX.finditer(p_text):
@@ -1184,7 +1614,7 @@ def audit_citations(
         surname = item["surname"]
         style_errors: List[str] = []
 
-        if citation_style == "apa7":
+        if citation_style == "apa7" and resolved_style_label != "Author-Year (Conference)":
             if doi and "https://doi.org/" not in raw_entry.lower():
                 style_errors.append("APA 7th requires full https://doi.org/... URL format.")
             has_apa_date = (
@@ -1198,7 +1628,7 @@ def audit_citations(
             if not ref_id.isdigit():
                 style_errors.append("IEEE references must use numbered [N] labels.")
 
-        status: Literal["verified", "mismatch", "ghost", "non_doi_source", "book_or_chapter", "software_or_dataset"] = "verified"
+        status: Literal["verified", "mismatch", "ghost", "non_doi_source", "book_or_chapter", "software_or_dataset", "unverified_rate_limited", "unverified_timeout"] = "verified"
         source_category: Literal["scholarly", "non_doi_source", "book_or_chapter", "software_or_dataset"] = "scholarly"
         status_reason = "Verified against academic index."
         ref_class = item["ref_class"]
@@ -1222,7 +1652,7 @@ def audit_citations(
                     break
             if matched_doi:
                 doi = matched_doi
-            if meta is None and item.get("extracted_title") and ref_class in {"scholarly_article", "book_or_chapter"}:
+            if meta is None and item.get("extracted_title") and ref_class in {"scholarly_article", "book_or_chapter"} and (time.perf_counter() - audit_t0) < 20.0:
                 meta = _tier2_lookup_by_title(
                     item["extracted_title"], surname, year, active_db, use_network=use_network
                 )
@@ -1272,7 +1702,13 @@ def audit_citations(
         else:
             # Tier 2 Verification Cascade for DOI-less references
             t2_meta = tier2_results.get(ref_id)
-            if t2_meta is not None:
+            if t2_meta is not None and t2_meta.get("_timeout"):
+                status = "unverified_timeout"
+                status_reason = "Metadata lookup timed out within scan budget — retry recommended."
+            elif t2_meta is not None and t2_meta.get("_rate_limited"):
+                status = "unverified_rate_limited"
+                status_reason = "Scholarly index temporarily rate-limited — retry recommended."
+            elif t2_meta is not None and not t2_meta.get("_confirmed_absent") and not t2_meta.get("_inconclusive"):
                 v_title = t2_meta.get("title")
                 v_authors = t2_meta.get("authors", [])
                 v_year = t2_meta.get("year")
@@ -1314,9 +1750,55 @@ def audit_citations(
                     source_category = "non_doi_source"
                     status = "non_doi_source"
                     status_reason = "Web, legal, or standard source (excluded from scholarly DOI check)."
+                elif t2_meta is not None and t2_meta.get("_confirmed_absent") and oa_ref_status.get(ref_id, "not_found") == "not_found" and item.get("extracted_title"):
+                    status = "ghost"
+                    status_reason = "Unverified scholarly reference — no matching publication found."
+                    issues.append(
+                        CitationIssue(
+                            id=next_issue_id(),
+                            issue_type="ghost",
+                            severity="high",
+                            citation_marker=f"[{ref_id}]" if ref_id.isdigit() else ref_id,
+                            section="References",
+                            message=status_reason,
+                            ref_id=ref_id,
+                        )
+                    )
+                elif not extracted_title:
+                    source_category = "non_doi_source"
+                    status = "non_doi_source"
+                    status_reason = "Non-standard or unparsed reference format (excluded from scholarly DOI check)."
                 else:
-                    status = "mismatch"
-                    status_reason = "No DOI detected and title/metadata could not be confirmed in scholarly index."
+                    status = "unverified_rate_limited"
+                    status_reason = "Metadata lookup inconclusive — scholarly index could not confirm within budget."
+
+        c_apa: Optional[str] = None
+        c_ieee: Optional[str] = None
+        c_bib: Optional[str] = None
+        if v_title:
+            auth_list = v_authors or ([surname.title()] if surname else ["Unknown"])
+            yr_str = str(v_year or year or "n.d.")
+            doi_link = f"https://doi.org/{doi}" if doi else (v_url or "")
+            if len(auth_list) > 3:
+                apa_auth = f"{auth_list[0]} et al."
+                ieee_auth = f"{auth_list[0]} et al."
+            else:
+                apa_auth = ", ".join(auth_list)
+                ieee_auth = ", ".join(auth_list)
+            c_apa = f"{apa_auth} ({yr_str}). {v_title}." + (f" {doi_link}" if doi_link else "")
+            c_ieee = f"{ieee_auth}, \"{v_title},\" {yr_str}." + (f" doi: {doi}." if doi else "")
+            first_sur = re.sub(r"[^a-zA-Z0-9]", "", (auth_list[0].split()[-1] if auth_list[0].split() else "ref")).lower() or "ref"
+            bib_authors = " and ".join(auth_list)
+            doi_line = f"  doi = {{{doi}}},\n" if doi else ""
+            url_line = f"  url = {{{v_url}}},\n" if (v_url and not doi) else ""
+            c_bib = (
+                f"@article{{{first_sur}{yr_str},\n"
+                f"  author = {{{bib_authors}}},\n"
+                f"  title = {{{v_title}}},\n"
+                f"  year = {{{yr_str}}},\n"
+                f"{doi_line}{url_line}"
+                f"}}"
+            )
 
         references.append(
             ReferenceEntry(
@@ -1333,9 +1815,49 @@ def audit_citations(
                 verified_authors=v_authors,
                 verified_year=v_year,
                 verified_url=v_url,
+                corrected_apa=c_apa,
+                corrected_ieee=c_ieee,
+                bibtex=c_bib,
                 replacement_suggestions=replacements,
             )
         )
+
+    # Duplicate reference detection (exact DOI or normalized title)
+    seen_dup_dois: Dict[str, str] = {}
+    seen_dup_titles: Dict[str, str] = {}
+    for r in references:
+        d_norm = (r.doi or "").strip().lower()
+        if d_norm:
+            if d_norm in seen_dup_dois:
+                issues.append(
+                    CitationIssue(
+                        id=next_issue_id(),
+                        issue_type="style_error",
+                        severity="low",
+                        citation_marker=f"[{r.ref_id}]" if r.ref_id.isdigit() else r.ref_id,
+                        section="References",
+                        message=f"Duplicate reference: shares DOI {r.doi} with [{seen_dup_dois[d_norm]}].",
+                        ref_id=r.ref_id,
+                    )
+                )
+            else:
+                seen_dup_dois[d_norm] = r.ref_id
+        t_norm = re.sub(r"[^a-z0-9\s]", "", (r.verified_title or "").lower()).strip()
+        if len(t_norm.split()) >= 5:
+            if t_norm in seen_dup_titles:
+                issues.append(
+                    CitationIssue(
+                        id=next_issue_id(),
+                        issue_type="style_error",
+                        severity="low",
+                        citation_marker=f"[{r.ref_id}]" if r.ref_id.isdigit() else r.ref_id,
+                        section="References",
+                        message=f"Duplicate reference: matches title of [{seen_dup_titles[t_norm]}].",
+                        ref_id=r.ref_id,
+                    )
+                )
+            else:
+                seen_dup_titles[t_norm] = r.ref_id
 
     # Orphan & style checks
     ref_ids_set = {r.ref_id for r in references}
@@ -1372,7 +1894,7 @@ def audit_citations(
                         ref_id=r.ref_id,
                     )
                 )
-        if citation_style == "apa7":
+        if citation_style == "apa7" and resolved_style_label != "Author-Year (Conference)":
             sort_entries = [(item["sort_key"], item["raw_text"][:55].strip()) for item in parsed_refs if item["sort_key"]]
             inversions = [
                 sort_entries[i + 1][1]
@@ -1583,29 +2105,40 @@ def compute_citation_health(
     references: List[ReferenceEntry],
     issues: List[CitationIssue],
 ) -> Optional[float]:
-    """Proportional Citation & Style Health: 75% scholarly verification + 25% reference-scaled integrity."""
+    """Proportional Citation & Style Health based strictly on real citation integrity (verified ratio + ghosts/orphans/mismatches)."""
     scholarly_refs = [r for r in references if r.source_category == "scholarly"]
+    checked_scholarly = [r for r in scholarly_refs if r.status not in {"unverified_rate_limited", "unverified_timeout"}]
     non_doi_refs = [
         r for r in references
         if r.source_category in {"non_doi_source", "book_or_chapter", "software_or_dataset"}
     ]
     total_scholarly = len(scholarly_refs)
-    verified_scholarly = sum(1 for r in scholarly_refs if r.status == "verified")
+    total_checked = len(checked_scholarly)
+    verified_scholarly = sum(1 for r in checked_scholarly if r.status == "verified")
     non_doi_sources = len(non_doi_refs)
     total_refs = len(references)
 
     if total_scholarly == 0 and non_doi_sources == 0:
         return None
 
-    if total_scholarly == 0 and non_doi_sources > 0:
+    # Only penalize real integrity issues (never minor house-style formatting tips)
+    integrity_issues = [
+        i for i in issues
+        if i.issue_type in {"ghost", "mismatch", "orphan_in_text"}
+    ]
+    weighted_penalty = sum(
+        2.5 if i.issue_type == "ghost" else (1.5 if i.issue_type == "mismatch" else 1.0)
+        for i in integrity_issues
+    )
+    if total_scholarly == 0:
+        if len(integrity_issues) == 0:
+            return 100.0
+        return round(max(0.0, 100.0 - weighted_penalty * 4.5), 1)
+
+    if total_checked == 0:
         verification_score = 75.0
     else:
-        verification_score = (verified_scholarly / max(1, total_scholarly)) * 75.0
-
-    weighted_penalty = sum(
-        2.0 if i.issue_type in {"ghost", "mismatch"} else 0.75
-        for i in issues
-    )
+        verification_score = (verified_scholarly / total_checked) * 75.0
     integrity_score = max(0.0, 25.0 * (1.0 - (weighted_penalty / max(8.0, total_refs * 0.6))))
     return round(min(100.0, verification_score + integrity_score), 1)
 

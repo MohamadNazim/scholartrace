@@ -52,7 +52,7 @@ def _call_gemini_judge(payload_json: str, api_key: str) -> Optional[Dict[str, An
     model = os.getenv("GEMINI_JUDGE_MODEL", "gemini-2.5-flash")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     try:
-        with httpx.Client(timeout=20.0) as client:
+        with httpx.Client(timeout=10.0) as client:
             resp = client.post(
                 url,
                 params={"key": api_key},
@@ -79,7 +79,7 @@ def _call_gemini_judge(payload_json: str, api_key: str) -> Optional[Dict[str, An
 def _call_groq_judge(payload_json: str, api_key: str) -> Optional[Dict[str, Any]]:
     model = os.getenv("GROQ_JUDGE_MODEL", "llama-3.3-70b-versatile")
     try:
-        with httpx.Client(timeout=20.0) as client:
+        with httpx.Client(timeout=10.0) as client:
             resp = client.post(
                 "https://api.groq.com/openai/v1/chat/completions",
                 headers={"Authorization": f"Bearer {api_key}"},
@@ -125,9 +125,11 @@ def judge_citation_edge_cases(
     Inspects all remaining citation alerts (orphan_in_text, unused_reference, mismatch, style_error).
     Skips gracefully if neither GEMINI_API_KEY nor GROQ_API_KEY is configured.
     """
+    verified_ref_ids = {r.ref_id for r in references if r.status == "verified"}
     edge_issues = [
         i for i in issues
         if i.issue_type in {"orphan_in_text", "unused_reference", "mismatch", "style_error"}
+        and not (i.issue_type == "mismatch" and i.ref_id in verified_ref_ids)
     ]
     if not edge_issues:
         return references, issues

@@ -10,8 +10,12 @@ from typing import Any, Optional
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "scholartrace_cache.db"
 
 
+CACHE_TABLES = ("doi_cache", "search_cache", "csl_cache", "citation_metadata_cache")
+CITATION_METADATA_TTL_SECONDS = 30 * 86400  # 30 days
+
+
 class CacheDB:
-    """Thread-safe local SQLite cache for DOI metadata, OpenAlex search results, and CSL strings."""
+    """Thread-safe local SQLite cache for DOI metadata, OpenAlex search results, CSL strings, and citation metadata."""
 
     def __init__(self, db_path: Optional[Path] = None) -> None:
         self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
@@ -26,7 +30,7 @@ class CacheDB:
     def _init_db(self) -> None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._lock, self._connect() as conn:
-            for table in ("doi_cache", "search_cache", "csl_cache"):
+            for table in CACHE_TABLES:
                 conn.execute(
                     f"""
                     CREATE TABLE IF NOT EXISTS {table} (
@@ -38,17 +42,19 @@ class CacheDB:
                 )
             conn.commit()
 
-    def get(self, table: str, key: str) -> Optional[Any]:
-        if table not in {"doi_cache", "search_cache", "csl_cache"}:
+    def get(self, table: str, key: str, max_age_seconds: Optional[float] = None) -> Optional[Any]:
+        if table not in CACHE_TABLES:
             raise ValueError(f"Invalid cache table: {table}")
         with self._lock:
             try:
                 with self._connect() as conn:
                     row = conn.execute(
-                        f"SELECT json_payload FROM {table} WHERE key = ?",
+                        f"SELECT json_payload, created_at FROM {table} WHERE key = ?",
                         (key,),
                     ).fetchone()
                     if row is None:
+                        return None
+                    if max_age_seconds is not None and (time.time() - float(row["created_at"])) > max_age_seconds:
                         return None
                     return json.loads(row["json_payload"])
             except sqlite3.OperationalError:
@@ -56,7 +62,7 @@ class CacheDB:
                 return None
 
     def set(self, table: str, key: str, payload: Any) -> None:
-        if table not in {"doi_cache", "search_cache", "csl_cache"}:
+        if table not in CACHE_TABLES:
             raise ValueError(f"Invalid cache table: {table}")
         serialized = json.dumps(payload, ensure_ascii=False)
         now = time.time()
@@ -85,7 +91,7 @@ class CacheDB:
     def _init_db_unlocked(self) -> None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
-            for table in ("doi_cache", "search_cache", "csl_cache"):
+            for table in CACHE_TABLES:
                 conn.execute(
                     f"""
                     CREATE TABLE IF NOT EXISTS {table} (
@@ -96,6 +102,12 @@ class CacheDB:
                     """
                 )
             conn.commit()
+
+    def get_citation_metadata(self, key: str) -> Optional[Any]:
+        return self.get("citation_metadata_cache", key.strip().lower(), max_age_seconds=CITATION_METADATA_TTL_SECONDS)
+
+    def set_citation_metadata(self, key: str, payload: Any) -> None:
+        self.set("citation_metadata_cache", key.strip().lower(), payload)
 
     def get_doi(self, doi: str) -> Optional[Any]:
         return self.get("doi_cache", doi.strip().lower())

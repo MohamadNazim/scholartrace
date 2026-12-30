@@ -73,7 +73,7 @@ def classify_reference_category(raw_entry: str, doi: Optional[str] = None) -> Re
     # Books and edited book chapters (without a journal/conference/DOI)
     has_journal_markers = bool(
         re.search(
-            r"\b(?:proceedings|conference|symposium|transactions|journal|arxiv|vol\.\s*\d+)\b",
+            r"\b(?:proceedings|proc\.|conference|symposium|transactions|journal|arxiv|jmlr|uai|icml|neurips|nips|iclr|aaai|ijcai|vol\.|pp\.|pages|ieee|acm|springer)\b",
             raw_entry,
             re.IGNORECASE,
         )
@@ -85,14 +85,14 @@ def classify_reference_category(raw_entry: str, doi: Optional[str] = None) -> Re
     has_url = bool(re.search(r"https?://", raw_entry, re.IGNORECASE))
     is_trusted_venue_url = bool(
         re.search(
-            r"https?://(?:[^/\s]+\.)?(?:openreview\.net|usenix\.org|auai\.org|proceedings\.neurips\.cc|proceedings\.mlr\.press|aclanthology\.org|arxiv\.org|pubmed\.ncbi\.nlm\.nih\.gov|pmc\.ncbi\.nlm\.nih\.gov|dl\.acm\.org|ieeexplore\.ieee\.org)",
+            r"https?://(?:[^/\s]+\.)?(?:openreview\.net|usenix\.org|auai\.org|proceedings\.neurips\.cc|proceedings\.mlr\.press|aclanthology\.org|arxiv\.org|jmlr\.org|pubmed\.ncbi\.nlm\.nih\.gov|pmc\.ncbi\.nlm\.nih\.gov|dl\.acm\.org|ieeexplore\.ieee\.org)",
             raw_entry,
             re.IGNORECASE,
         )
     )
-    if is_trusted_venue_url:
+    if is_trusted_venue_url or has_journal_markers:
         return "scholarly_article"
-    if not doi and has_url and not has_journal_markers:
+    if not doi and has_url:
         return "legal_or_standard_or_web"
 
     return "scholarly_article"
@@ -102,7 +102,7 @@ def _call_agent1_gemini(payload_json: str, api_key: str) -> Optional[Dict[str, A
     model = os.getenv("GEMINI_JUDGE_MODEL", "gemini-2.5-flash")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     try:
-        with httpx.Client(timeout=30.0) as client:
+        with httpx.Client(timeout=9.0) as client:
             resp = client.post(
                 url,
                 params={"key": api_key},
