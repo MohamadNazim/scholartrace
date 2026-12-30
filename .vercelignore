@@ -1,0 +1,9 @@
+backend/
+sample_papers/
+.venv/
+node_modules/
+frontend/node_modules/
+frontend/.next/
+.git/
+*.pdf
+*.db
