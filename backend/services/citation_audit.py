@@ -111,12 +111,20 @@ NARRATIVE_NON_AUTHOR_TOKENS = {
 
 
 def _normalize_curly(text: str) -> str:
-    """Normalize curly apostrophes and quotes (‘’ -> ', “” -> ")."""
+    """Normalize curly apostrophes, quotes, non-breaking spaces, and Unicode dashes."""
     return (
         text.replace("\u2018", "'")
         .replace("\u2019", "'")
         .replace("\u201c", '"')
         .replace("\u201d", '"')
+        .replace("\u00a0", " ")
+        .replace("\u00ad", "")
+        .replace("\u2010", "-")
+        .replace("\u2011", "-")
+        .replace("\u2012", "-")
+        .replace("\u2013", "-")
+        .replace("\u2014", "-")
+        .replace("\u2212", "-")
     )
 
 
@@ -326,11 +334,13 @@ def _author_matches_list(norm_surname: str, authors: List[str]) -> bool:
     indexed_norms = [normalize_author(a) for a in authors if a.strip()]
     if not indexed_norms:
         return True
+    sur_compact = re.sub(r"[\s-]+", "", norm_surname)
     return any(
         norm_surname == idx_n
         or norm_surname in idx_n.split()
         or idx_n.endswith(norm_surname)
         or norm_surname in idx_n.split("-")
+        or (len(sur_compact) >= 4 and sur_compact in re.sub(r"[\s-]+", "", idx_n))
         for idx_n in indexed_norms
     )
 
@@ -923,8 +933,8 @@ def _batch_lookup_dois(
         return results
 
     with httpx.Client(timeout=10.0, headers={"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}) as client:
-        for i in range(0, len(uncached), 50):
-            batch = uncached[i : i + 50]
+        for i in range(0, len(uncached), 25):
+            batch = uncached[i : i + 25]
             filter_val = "|".join(f"https://doi.org/{d}" for d in batch)
             oa_found: Dict[str, Dict[str, Any]] = {}
             try:
@@ -932,7 +942,7 @@ def _batch_lookup_dois(
                     "https://api.openalex.org/works",
                     params=_openalex_params({
                         "filter": f"doi:{filter_val}",
-                        "per-page": 50,
+                        "per-page": 25,
                         "select": "id,doi,title,publication_year,authorships",
                     }),
                 )

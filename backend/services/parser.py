@@ -326,7 +326,32 @@ def _reconstruct_references_from_lines(ref_lines: List[_PdfLine]) -> str:
     if not ref_lines:
         return ""
 
-    # Compute column-aware base_x strictly from ref_lines
+    # Normalize non-breaking spaces and soft hyphens before reconstructing references
+    for ln in ref_lines:
+        ln.text = ln.text.replace("\u00a0", " ").replace("\u00ad", "")
+
+    # Merge same-visual-line fragments (e.g. justified words on the same y0) before x0 analysis
+    merged_lines: List[_PdfLine] = []
+    for ln in ref_lines:
+        t = ln.text.strip()
+        if not t:
+            continue
+        if (
+            merged_lines
+            and merged_lines[-1].page_idx == ln.page_idx
+            and abs(merged_lines[-1].y0 - ln.y0) <= 3.0
+            and ln.x0 >= merged_lines[-1].x0
+        ):
+            merged_lines[-1].x1 = max(merged_lines[-1].x1, ln.x1)
+            merged_lines[-1].y1 = max(merged_lines[-1].y1, ln.y1)
+            merged_lines[-1].text = f"{merged_lines[-1].text.strip()} {t}"
+        else:
+            merged_lines.append(ln)
+    ref_lines = merged_lines
+    if not ref_lines:
+        return ""
+
+    # Compute column-aware base_x strictly from merged ref_lines
     xs = [ln.x0 for ln in ref_lines]
     spread = max(xs) - min(xs)
     if spread > 150.0:
@@ -342,9 +367,9 @@ def _reconstruct_references_from_lines(ref_lines: List[_PdfLine]) -> str:
         def _base_for(ln: _PdfLine) -> float:
             return single_base
 
-    # Use 6.0 pt tolerance so 10.0 pt hanging indents don't miss due to float rounding (9.99998 < 10.0)
-    indented_count = sum(1 for ln in ref_lines if ln.x0 >= _base_for(ln) + 6.0)
-    is_bimodal_hanging = len(ref_lines) >= 2 and (indented_count / len(ref_lines)) >= 0.20
+    # Use 4.0 pt tolerance for subtle indents (e.g. 6.0pt Frontiers first-line indents)
+    indented_count = sum(1 for ln in ref_lines if ln.x0 >= _base_for(ln) + 4.0)
+    is_bimodal_indent = len(ref_lines) >= 2 and (indented_count / len(ref_lines)) >= 0.15
 
     # Only treat 1..300 or LaTeX alpha-style [AuthorYear] as bibliography markers
     def _is_seq_num_marker(t: str) -> bool:
@@ -361,6 +386,12 @@ def _reconstruct_references_from_lines(ref_lines: List[_PdfLine]) -> str:
         r"^(?:[A-Z]\.(?:\s*[A-Z]\.)*\s+[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]+|[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]+,\s+[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F.,\- ]{0,35}|[^(\n]{2,100}\.\s*\(\d{4}[a-z]?(?:,\s*[^)]+)?\)|[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-\.]+(?:\s+[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-\.]+){0,3}(?:,\s+[A-Z]|\.\s+(?:19|20)\d{2}[a-z]?\.))"
     )
 
+    # Distinguish first-line indent (Frontiers/Springer: indented lines start entries) vs hanging indent (APA: base lines start entries)
+    base_starts = sum(1 for ln in ref_lines if ln.x0 <= _base_for(ln) + 3.5 and apa_start_re.match(ln.text.strip()))
+    indent_starts = sum(1 for ln in ref_lines if ln.x0 >= _base_for(ln) + 4.0 and apa_start_re.match(ln.text.strip()))
+    is_first_line_indent = is_bimodal_indent and indent_starts > base_starts
+    is_bimodal_hanging = is_bimodal_indent and not is_first_line_indent
+
     entries: List[str] = []
     prev_y1: Optional[float] = None
     prev_y0: Optional[float] = None
@@ -374,7 +405,13 @@ def _reconstruct_references_from_lines(ref_lines: List[_PdfLine]) -> str:
         same_visual_line = bool(prev_y0 is not None and prev_page == ln.page_idx and abs(ln.y0 - prev_y0) <= 3.0)
         line_h = max(8.0, ln.y1 - ln.y0)
 
-        if is_bimodal_hanging:
+        if is_first_line_indent:
+            col_base = _base_for(ln)
+            if not entries or (ln.x0 >= col_base + 4.0 and apa_start_re.match(txt)):
+                entries.append(txt)
+            else:
+                _append_ref_line(entries, txt)
+        elif is_bimodal_hanging:
             col_base = _base_for(ln)
             if not entries or (not same_visual_line and ln.x0 <= col_base + 5.5):
                 entries.append(txt)
