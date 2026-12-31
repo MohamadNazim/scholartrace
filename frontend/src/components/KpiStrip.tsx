@@ -235,9 +235,9 @@ export default function KpiStrip({
             <>
               <span
                 className={`font-mono text-2xl font-bold ${
-                  aiScoreNum >= 45 || ai.paper_wide_ai_risk
+                  aiScoreNum >= 65 || ai.paper_wide_ai_risk
                     ? "text-[#7C3AED]"
-                    : aiScoreNum >= 15 || ai.drift_detected
+                    : aiScoreNum >= 20 || ai.drift_detected
                     ? "text-[#D97706]"
                     : "text-[#16A34A]"
                 }`}
@@ -248,7 +248,9 @@ export default function KpiStrip({
                 className={`rounded px-1.5 py-0.5 text-xs font-medium ${
                   aiLabel === "Consistent Voice"
                     ? "bg-emerald-50 text-[#16A34A]"
-                    : "bg-purple-50 text-[#7C3AED]"
+                    : aiScoreNum >= 65 || ai.paper_wide_ai_risk
+                    ? "bg-purple-50 text-[#7C3AED]"
+                    : "bg-amber-50 text-[#D97706]"
                 }`}
               >
                 {aiLabel}
@@ -262,7 +264,7 @@ export default function KpiStrip({
               ? insufficientText
                 ? `Found ${wordCount} prose words — add at least 50 words for a reliable scan.`
                 : "Check timed out or failed transiently."
-              : aiScoreNum < 12 && !ai.paper_wide_ai_risk
+              : aiLabel === "Consistent Voice" && aiScoreNum < 20 && !ai.paper_wide_ai_risk
               ? "No significant AI writing patterns detected"
               : ai.trigger_reason}
           </p>

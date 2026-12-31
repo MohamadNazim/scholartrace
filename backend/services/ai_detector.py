@@ -466,6 +466,7 @@ def analyze_ai_stylometry(
         and (
             (weighted_ldiff >= 4.6 and min_ldiff >= 1.5 and mean_burst < 7.5)
             or (weighted_neural >= 80.0 and (mean_burst < 5.0 or cliche_density_per_1k >= 2.5))
+            or (len(metrics) <= 3 and mean_burst < 4.2 and max(neural_vals) >= 85.0)
         )
     )
     paper_wide_ai_risk = floor_by_metrics or floor_by_cliches or floor_by_neural
@@ -564,14 +565,22 @@ def analyze_ai_stylometry(
     peak_candidates = [m.neural_prob for m in metrics if m.neural_prob is not None]
     peak_section_ai = round(float(max(peak_candidates)), 1) if peak_candidates else None
 
-    if hybrid_ai_detected and not paper_wide_ai_risk:
+    if hybrid_ai_detected and not paper_wide_ai_risk and overall_ai_risk < 65.0:
         verdict_label = "Hybrid AI Detected"
-    elif overall_ai_risk > 45.0 or paper_wide_ai_risk:
+    elif overall_ai_risk >= 65.0 or paper_wide_ai_risk:
         verdict_label = "High AI Probability"
-    elif overall_ai_risk >= 15.0 or drift_detected:
+    elif overall_ai_risk >= 20.0 or drift_detected:
         verdict_label = "Mixed / Hybrid Signals"
     else:
         verdict_label = "Consistent Voice"
+
+    # Reconcile trigger_reason so subtitle ALWAYS matches the active verdict band
+    if verdict_label == "High AI Probability" and not paper_wide_ai_risk:
+        trigger_reason = "Elevated AI writing probability detected across manuscript sections."
+    elif verdict_label in {"Mixed / Hybrid Signals", "Hybrid AI Detected"} and not drift_detected:
+        trigger_reason = "Moderate AI-like stylometry or AI-assisted phrasing detected across sections."
+    elif verdict_label == "Consistent Voice":
+        trigger_reason = "No significant AI writing patterns detected"
 
     is_short = total_prose_words < 200 and override_metrics is None
     if is_short and not paper_wide_ai_risk and not hybrid_ai_detected:

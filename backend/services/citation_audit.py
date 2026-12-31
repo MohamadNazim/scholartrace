@@ -923,8 +923,8 @@ def _batch_lookup_dois(
         return results
 
     with httpx.Client(timeout=10.0, headers={"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}) as client:
-        for i in range(0, len(uncached), 40):
-            batch = uncached[i : i + 40]
+        for i in range(0, len(uncached), 50):
+            batch = uncached[i : i + 50]
             filter_val = "|".join(f"https://doi.org/{d}" for d in batch)
             oa_found: Dict[str, Dict[str, Any]] = {}
             try:
@@ -932,7 +932,7 @@ def _batch_lookup_dois(
                     "https://api.openalex.org/works",
                     params=_openalex_params({
                         "filter": f"doi:{filter_val}",
-                        "per-page": 40,
+                        "per-page": 50,
                         "select": "id,doi,title,publication_year,authorships",
                     }),
                 )
@@ -1407,14 +1407,18 @@ def audit_citations(
             if meta:
                 doi_meta_map[d] = meta
 
-    # Primary Tier-1 batch reference check via OpenAlex /references/check for all scholarly refs
+    # Primary Tier-1 batch reference check via OpenAlex /references/check ONLY for refs not already DOI-verified
     scholarly_only = [
         item for item in parsed_refs
         if item["ref_class"] == "scholarly_article"
+        and not (item["doi"] and doi_meta_map.get(item["doi"]))
     ]
-    oa_ref_verified, oa_ref_status = _batch_check_openalex_references(
-        scholarly_only, active_db, use_network=use_network
-    )
+    if scholarly_only and (time.perf_counter() - audit_t0) < 20.0:
+        oa_ref_verified, oa_ref_status = _batch_check_openalex_references(
+            scholarly_only, active_db, use_network=use_network
+        )
+    else:
+        oa_ref_verified, oa_ref_status = {}, {}
 
     # Agent 2 gating: skip Tier-2 scholarly search for refs already verified by OpenAlex batch check or DOI/arXiv
     tier2_targets = []
@@ -1659,22 +1663,26 @@ def audit_citations(
                 if meta and meta.get("doi"):
                     doi = meta["doi"]
             if meta is None:
-                status = "ghost"
-                status_reason = "Unverified reference — no matching record found in scholarly index."
-                claim_ctx = in_text_numeric_locs.get(ref_id, ("", 0, 0, raw_entry))[3]
-                replacements = _suggest_replacements(claim_ctx or raw_entry, active_db, use_network=use_network, raw_ref=raw_entry)
-                issues.append(
-                    CitationIssue(
-                        id=next_issue_id(),
-                        issue_type="ghost",
-                        severity="high",
-                        citation_marker=f"[{ref_id}]" if ref_id.isdigit() else ref_id,
-                        section="References",
-                        message=status_reason,
-                        ref_id=ref_id,
-                        suggestions=replacements,
+                if use_network and (time.perf_counter() - audit_t0) >= 20.0:
+                    status = "unverified_timeout"
+                    status_reason = "Metadata lookup timed out within scan budget — retry recommended."
+                else:
+                    status = "ghost"
+                    status_reason = "Unverified reference — no matching record found in scholarly index."
+                    claim_ctx = in_text_numeric_locs.get(ref_id, ("", 0, 0, raw_entry))[3]
+                    replacements = _suggest_replacements(claim_ctx or raw_entry, active_db, use_network=use_network, raw_ref=raw_entry)
+                    issues.append(
+                        CitationIssue(
+                            id=next_issue_id(),
+                            issue_type="ghost",
+                            severity="high",
+                            citation_marker=f"[{ref_id}]" if ref_id.isdigit() else ref_id,
+                            section="References",
+                            message=status_reason,
+                            ref_id=ref_id,
+                            suggestions=replacements,
+                        )
                     )
-                )
             else:
                 v_title = meta.get("title")
                 v_authors = meta.get("authors", [])
@@ -2121,10 +2129,12 @@ def compute_citation_health(
     if total_scholarly == 0 and non_doi_sources == 0:
         return None
 
-    # Only penalize real integrity issues (never minor house-style formatting tips)
+    # Only penalize real integrity issues (never minor house-style formatting tips or timed-out/rate-limited refs)
+    skipped_ids = {r.ref_id for r in scholarly_refs if r.status in {"unverified_rate_limited", "unverified_timeout"}}
     integrity_issues = [
         i for i in issues
         if i.issue_type in {"ghost", "mismatch", "orphan_in_text"}
+        and i.ref_id not in skipped_ids
     ]
     weighted_penalty = sum(
         2.5 if i.issue_type == "ghost" else (1.5 if i.issue_type == "mismatch" else 1.0)
