@@ -161,7 +161,7 @@ async def _run_audit_pipeline(
                         ai_risk_score=None,
                         trigger_reason="Stylometry timed out under load.",
                     ),
-                    35.0,
+                    75.0,
                     parsed.sections,
                 )
                 return (plag_res, p_s), (ai_res, a_s)

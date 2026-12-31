@@ -168,6 +168,51 @@ def _score_chunk_neural(chunk_text: str, tok, mdl) -> Tuple[Optional[float], Opt
         return None, None
 
 
+def _score_chunks_neural_batch(chunks: List[Optional[str]], tok, mdl) -> List[Tuple[Optional[float], Optional[float]]]:
+    """Batch-score chunks with fixed 256-token window for fast deterministic CPU inference."""
+    results: List[Tuple[Optional[float], Optional[float]]] = [(None, None)] * len(chunks)
+    valid_indices = [i for i, c in enumerate(chunks) if c]
+    if not valid_indices:
+        return results
+    try:
+        import torch
+
+        mdl.eval()
+        texts = [chunks[i] for i in valid_indices]
+        inputs = tok(
+            texts,
+            return_tensors="pt",
+            padding=True,
+            truncation=True,
+            max_length=256,
+        )
+        with torch.no_grad():
+            outputs = mdl(**inputs)
+            logits_batch = outputs.logits
+            probs_batch = torch.softmax(logits_batch, dim=-1)
+
+        id2label = getattr(mdl.config, "id2label", {}) or {}
+        ai_idx = None
+        for idx, lbl in id2label.items():
+            low = str(lbl).lower()
+            if any(k in low for k in ("ai", "fake", "chatgpt", "generated", "machine")):
+                ai_idx = int(idx)
+                break
+        if ai_idx is None:
+            ai_idx = 1 if logits_batch.size(-1) >= 2 else 0
+        human_idx = 0 if ai_idx == 1 else 1
+
+        for pos, orig_i in enumerate(valid_indices):
+            logits = logits_batch[pos]
+            probs = probs_batch[pos]
+            prob = float(probs[ai_idx].item()) * 100.0
+            ldiff = float((logits[ai_idx] - logits[human_idx]).item()) if logits.numel() >= 2 else 0.0
+            results[orig_i] = (prob, ldiff)
+        return results
+    except Exception:
+        return [_score_chunk_neural(c, tok, mdl) if c else (None, None) for c in chunks]
+
+
 def _compute_lm_perplexity(text: str, lm_pair) -> Tuple[float, bool]:
     """Compute true causal LM perplexity via distilgpt2 using fixed 256-token window."""
     clean = re.sub(r"\[MASKED_(?:EQ|TOKEN|QUOTE)\]", "token", text).strip()
@@ -325,14 +370,17 @@ def analyze_ai_stylometry(
         lm_pair = _get_lm_scorer() if use_neural else None
         neural_loaded = detector is not None
 
-        for sec in scored_sections:
+        chunks = [_first_chunk(sec.masked_text, max_words=256) for sec in scored_sections]
+        if detector is not None:
+            tok, mdl = detector
+            neural_results = _score_chunks_neural_batch(chunks, tok, mdl)
+        else:
+            neural_results = [(None, None)] * len(scored_sections)
+
+        for idx_s, sec in enumerate(scored_sections):
             mwc = _masked_word_count(sec.masked_text) if sec.masked_text else sec.word_count
-            chunk = _first_chunk(sec.masked_text, max_words=256)
-            n_prob: Optional[float] = None
-            ldiff: Optional[float] = None
-            if detector is not None and chunk:
-                tok, mdl = detector
-                n_prob, ldiff = _score_chunk_neural(chunk, tok, mdl)
+            chunk = chunks[idx_s]
+            n_prob, ldiff = neural_results[idx_s]
             ppl, _ = _compute_lm_perplexity(chunk or sec.masked_text, lm_pair)
             burst = round(_compute_burstiness(sec.masked_text), 2)
             lex = round(_compute_lexical_diversity(sec.masked_text), 3)
