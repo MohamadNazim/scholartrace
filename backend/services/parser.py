@@ -175,6 +175,28 @@ def _ocr_page(page: fitz.Page, timeout_s: float = 12.0) -> str:
         pool.shutdown(wait=False, cancel_futures=True)
 
 
+def _is_code_line(text: str) -> bool:
+    t = text.strip()
+    if not t:
+        return False
+    if re.match(r"^(?:def\s+\w+\s*\(|class\s+\w+|for\s+.+\s+in\s+|while\s+.+:|if\s+.+:|elif\s+.+:|else:|return\b|import\s+\w+|from\s+\w+\s+import\b)", t):
+        return True
+    if re.search(r"[{};]\s*$", t) and ("(" in t or "=" in t or "[" in t):
+        return True
+    return False
+
+
+def _is_tabular_data_line(text: str) -> bool:
+    t = text.strip()
+    if not t:
+        return False
+    words = t.split()
+    if len(words) > 16:
+        return False
+    num_tokens = len(re.findall(r"\b\d+(?:\.\d+)?%?\b|[±×·]", t))
+    return num_tokens >= 2 and not re.search(r"[a-z]{4,}\s+[a-z]{4,}\s+[a-z]{4,}\.\s*$", t)
+
+
 def _is_math_dense_line(line: str) -> bool:
     stripped = line.strip()
     if len(stripped) < 4:
@@ -469,11 +491,11 @@ def extract_text_from_pdf(
 
             extracted_lines.extend(block_lines)
 
-        # Flag text lines inside PyMuPDF tables (TABLE) and images/drawings (FIGURE) on first 25 pages
+        # Flag text lines inside PyMuPDF tables (TABLE) and images/drawings (FIGURE) up to 80 pages
         table_rects: List[fitz.Rect] = []
         image_rects: List[fitz.Rect] = []
         drawing_rects: List[fitz.Rect] = []
-        if page_idx < 25:
+        if page_idx < 80:
             try:
                 tf = page.find_tables()
                 for tbl in getattr(tf, "tables", []) or []:
@@ -517,8 +539,36 @@ def extract_text_from_pdf(
                 l.element_type = "FIGURE"
                 if FIGURE_CAPTION_RE.match(l.text) and not any(lr.intersects(ir) for ir in image_rects):
                     figures_masked_count += 1
-            elif _is_math_dense_line(l.text):
+            elif _is_math_dense_line(l.text) or _is_code_line(l.text):
                 l.element_type = "EQUATION"
+
+        # Borderless LaTeX/booktabs table masking: mask short tabular/numeric rows following Table captions
+        # or clusters of >= 3 consecutive tabular data lines.
+        in_table_body = 0
+        for idx_l, l in enumerate(extracted_lines):
+            if l.element_type == "TABLE":
+                if TABLE_CAPTION_RE.match(l.text):
+                    in_table_body = 14
+                continue
+            if in_table_body > 0:
+                if l.element_type == "PROSE" and (_is_tabular_data_line(l.text) or (len(l.text.split()) <= 8 and not l.text.strip().endswith("."))):
+                    l.element_type = "TABLE"
+                    in_table_body -= 1
+                else:
+                    in_table_body = 0
+        run_start = None
+        for idx_l, l in enumerate(extracted_lines):
+            if l.element_type == "PROSE" and _is_tabular_data_line(l.text):
+                if run_start is None:
+                    run_start = idx_l
+            else:
+                if run_start is not None and (idx_l - run_start) >= 3:
+                    for k in range(run_start, idx_l):
+                        extracted_lines[k].element_type = "TABLE"
+                run_start = None
+        if run_start is not None and (len(extracted_lines) - run_start) >= 3:
+            for k in range(run_start, len(extracted_lines)):
+                extracted_lines[k].element_type = "TABLE"
 
         page_char_count = sum(len(re.sub(r"\s+", "", l.text)) for l in extracted_lines)
         total_digital_chars += page_char_count
@@ -1158,14 +1208,15 @@ def parse_document(
     for sec_name, sec_text, start_char, end_char in raw_sections:
         if sec_name.lower() == "references":
             masked_sec = sec_text
+            word_count = len(re.findall(r"\b\w+\b", sec_text))
         else:
-            prose_source = "\n\n".join(prose_by_sec.get(sec_name, [])) if sec_name in prose_by_sec else sec_text
+            prose_source = "\n\n".join(prose_by_sec.get(sec_name, []))
             masked_sec, sec_items = _apply_safe_masking(
                 sec_name, prose_source, start_char, len(all_masked_items)
             )
             all_masked_items.extend(sec_items)
+            word_count = len(re.findall(r"\b\w+\b", re.sub(r"\[MASKED_(?:EQ|TOKEN|QUOTE)\]", "", masked_sec)))
 
-        word_count = len(re.findall(r"\b\w+\b", sec_text))
         parsed_sections.append(
             ParsedSection(
                 name=sec_name,

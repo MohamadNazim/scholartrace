@@ -172,6 +172,8 @@ export default function EvidenceInspector({
           s.flagged_drift ? "rgba(124, 58, 237, 0.75)" : "rgba(29, 78, 216, 0.65)"
         ),
         borderRadius: 6,
+        barPercentage: 0.55,
+        categoryPercentage: 0.7,
         yAxisID: "y",
       },
       {
@@ -196,6 +198,12 @@ export default function EvidenceInspector({
       legend: { position: "top" as const, labels: { boxWidth: 12, font: { size: 11 } } },
     },
     scales: {
+      x: {
+        type: "category" as const,
+        offset: true,
+        ticks: { autoSkip: false, maxRotation: 25, font: { size: 10 } },
+        grid: { display: false },
+      },
       y: {
         type: "linear" as const,
         position: "left" as const,
@@ -559,6 +567,32 @@ export default function EvidenceInspector({
                 <div className="h-64 w-full rounded-xl border border-slate-200 bg-white p-3">
                   <Chart type="bar" data={chartData} options={chartOptions} />
                 </div>
+
+                {(report.ai_stylometry.ai_highlight_spans?.length ?? 0) > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#7C3AED]">
+                      Paragraph &amp; Excerpt Explanations ({report.ai_stylometry.ai_highlight_spans?.length})
+                    </h4>
+                    {report.ai_stylometry.ai_highlight_spans?.map((sp) => (
+                      <div
+                        key={sp.id}
+                        className="rounded-lg border border-purple-200 bg-purple-50/50 p-3 text-xs"
+                      >
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <span className="rounded bg-purple-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#7C3AED]">
+                            {sp.section}
+                          </span>
+                          <span className="text-[11px] font-medium text-[#7C3AED]">
+                            {sp.reason}
+                          </span>
+                        </div>
+                        <p className="line-clamp-3 text-[11px] leading-relaxed text-[#0F172A]">
+                          &ldquo;{sp.span_text}&rdquo;
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   {sectionMetrics.map((m, idx) => (

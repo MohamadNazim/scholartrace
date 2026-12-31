@@ -161,7 +161,7 @@ async def _run_audit_pipeline(
                         ai_risk_score=None,
                         trigger_reason="Stylometry timed out under load.",
                     ),
-                    20.0,
+                    30.0,
                     parsed.sections,
                 )
                 return (plag_res, p_s), (ai_res, a_s)
@@ -349,7 +349,7 @@ async def _run_audit_pipeline(
 @app.on_event("startup")
 def _log_startup_status() -> None:
     import threading
-    from services.ai_detector import _get_neural_detector
+    from services.ai_detector import _get_lm_scorer, _get_neural_detector
     from services.plagiarism import _get_embedder
 
     active, detail = get_semantic_judge_status()
@@ -364,6 +364,7 @@ def _log_startup_status() -> None:
             torch.set_num_threads(max(1, min(4, (os.cpu_count() or 4) // 2)))
             _get_embedder()
             _get_neural_detector()
+            _get_lm_scorer()
             print("[ScholarTrace] Local ML models pre-warmed.", flush=True)
         except Exception:
             pass

@@ -235,7 +235,11 @@ export default function KpiStrip({
             <>
               <span
                 className={`font-mono text-2xl font-bold ${
-                  (ai.ai_risk_score ?? 0) >= 50 ? "text-[#7C3AED]" : "text-[#16A34A]"
+                  aiScoreNum >= 45 || ai.paper_wide_ai_risk
+                    ? "text-[#7C3AED]"
+                    : aiScoreNum >= 15 || ai.drift_detected
+                    ? "text-[#D97706]"
+                    : "text-[#16A34A]"
                 }`}
               >
                 {ai.ai_risk_score}%

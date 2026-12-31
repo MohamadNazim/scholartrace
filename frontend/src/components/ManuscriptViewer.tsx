@@ -185,13 +185,15 @@ export default function ManuscriptViewer({
         );
       } else {
         segments.push(
-          <span
+          <button
             key={`ai-${entry.id}`}
-            className="inline rounded border-b-2 border-[#7C3AED] bg-purple-50 px-0.5 leading-7 text-[#0F172A]"
+            type="button"
+            onClick={() => onSelectSpan(entry.id)}
+            className="inline cursor-pointer rounded border-b-2 border-[#7C3AED] bg-purple-50 px-0.5 text-left leading-7 text-[#0F172A] transition hover:bg-purple-100"
             title={entry.reason}
           >
             {maskingEnabled ? renderMaskedChips(highlightedText) : highlightedText}
-          </span>
+          </button>
         );
       }
       cursor = entry.idx + entry.len;

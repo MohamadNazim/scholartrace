@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir torch==2.5.1 --index-url https://download.pytorch
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-RUN python -c "from sentence_transformers import SentenceTransformer; from transformers import AutoTokenizer, AutoModelForSequenceClassification; SentenceTransformer('BAAI/bge-base-en-v1.5'); AutoTokenizer.from_pretrained('fakespot-ai/roberta-base-ai-text-detection-v1'); AutoModelForSequenceClassification.from_pretrained('fakespot-ai/roberta-base-ai-text-detection-v1')"
+RUN python -c "from sentence_transformers import SentenceTransformer; from transformers import AutoTokenizer, AutoModelForSequenceClassification, AutoModelForCausalLM; SentenceTransformer('BAAI/bge-base-en-v1.5'); AutoTokenizer.from_pretrained('fakespot-ai/roberta-base-ai-text-detection-v1'); AutoModelForSequenceClassification.from_pretrained('fakespot-ai/roberta-base-ai-text-detection-v1'); AutoTokenizer.from_pretrained('distilgpt2'); AutoModelForCausalLM.from_pretrained('distilgpt2')"
 
 COPY . .
 
