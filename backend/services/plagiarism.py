@@ -626,10 +626,14 @@ def _exact_lexical_score(tokens_s: List[str], tokens_c: List[str]) -> float:
     return max(c3, contig)
 
 
-def _sentence_similarity_matrix(paper_sents: List[str], cand_sents: List[str]) -> np.ndarray:
+def _sentence_similarity_matrix(
+    paper_sents: List[str],
+    cand_sents: List[str],
+    deadline: Optional[float] = None,
+) -> np.ndarray:
     if not paper_sents or not cand_sents:
         return np.zeros((len(paper_sents), len(cand_sents)), dtype=float)
-    embedder = _get_embedder()
+    embedder = _get_embedder() if (deadline is None or time.perf_counter() < deadline - 1.5) else None
     if embedder is not None and len(paper_sents) <= 20 and len(cand_sents) <= 60:
         p_emb = embedder.encode(paper_sents, batch_size=32, normalize_embeddings=True, show_progress_bar=False)
         c_emb = embedder.encode(cand_sents, batch_size=32, normalize_embeddings=True, show_progress_bar=False)
@@ -641,7 +645,7 @@ def _sentence_similarity_matrix(paper_sents: List[str], cand_sents: List[str]) -
     vec = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
     mat = vec.fit_transform(paper_sents + cand_sents)
     tfidf_sim = np.clip(cosine_similarity(mat[: len(paper_sents)], mat[len(paper_sents) :]), 0.0, 1.0)
-    if embedder is not None and len(paper_sents) > 0 and len(cand_sents) > 0:
+    if embedder is not None and len(paper_sents) > 0 and len(cand_sents) > 0 and (deadline is None or time.perf_counter() < deadline - 1.5):
         # Embed evenly spaced paper sentences and top-candidate pool within <= 8s Railway CPU budget
         p_idx = sorted({round(i * (len(paper_sents) - 1) / min(19, len(paper_sents) - 1)) for i in range(min(20, len(paper_sents)))}) if len(paper_sents) > 1 else [0]
         c_idx = sorted({round(i * (len(cand_sents) - 1) / min(59, len(cand_sents) - 1)) for i in range(min(60, len(cand_sents)))}) if len(cand_sents) > 1 else [0]
@@ -663,9 +667,10 @@ def _match_sentences_against_pool(
     cand_sent_tokens: List[List[str]],
     cand_sent_doc_idx: List[int],
     corpus: List[Dict[str, Any]],
+    deadline: Optional[float] = None,
 ) -> Tuple[Dict[int, PlagiarismMatch], Dict[int, float]]:
     """Run vectorized sentence-to-sentence matching and return best match per paper sentence + doc scores."""
-    sem_matrix = _sentence_similarity_matrix(paper_clean_sents, cand_sent_texts)
+    sem_matrix = _sentence_similarity_matrix(paper_clean_sents, cand_sent_texts, deadline=deadline)
     matches_by_sent: Dict[int, PlagiarismMatch] = {}
     doc_scores: Dict[int, float] = {}
 
@@ -751,6 +756,7 @@ def detect_plagiarism(
     with open-access full-text body expansion and body-prose-only originality denominator.
     """
     plag_t0 = time.perf_counter()
+    plag_deadline = plag_t0 + 20.0
     active_db = db or cache_db
 
     # Body-prose-only denominator: strictly exclude Preamble and References (and masked tokens)
@@ -765,6 +771,10 @@ def detect_plagiarism(
     sentence_records = _extract_prose_sentences(sections)
     if not sentence_records:
         return [], 100.0, False
+
+    if total_body_words >= 3000 and len(sentence_records) > 120:
+        pick_long = sorted({round(i * (len(sentence_records) - 1) / 119) for i in range(120)})
+        sentence_records = [sentence_records[i] for i in pick_long]
 
     if len(sentence_records) > 45:
         pick_idx = sorted({round(i * (len(sentence_records) - 1) / 44) for i in range(45)})
@@ -846,10 +856,11 @@ def detect_plagiarism(
         cand_sent_tokens,
         cand_sent_doc_idx,
         corpus,
+        deadline=plag_deadline,
     )
 
-    # Full-Text Open-Access Body Matching for top 2 highest-matching OA papers (strictly within 20s budget)
-    if use_network and (time.perf_counter() - plag_t0) < 12.0:
+    # Full-Text Open-Access Body Matching for top 2 highest-matching OA papers (strictly within 10s budget)
+    if use_network and (time.perf_counter() - plag_t0) < 10.0:
         oa_ranked = sorted(
             (
                 (score, d_idx, corpus[d_idx])
@@ -892,7 +903,7 @@ def detect_plagiarism(
                     sub_toks = [paper_tokens[i] for i in unmatched_indices]
                     sub_recs = [sentence_records[i] for i in unmatched_indices]
                     ft_matches, _ = _match_sentences_against_pool(
-                        sub_clean, sub_toks, sub_recs, ft_texts, ft_tokens, ft_doc_idx, corpus
+                        sub_clean, sub_toks, sub_recs, ft_texts[:150], ft_tokens[:150], ft_doc_idx[:150], corpus, deadline=plag_deadline
                     )
                     for local_i, m in ft_matches.items():
                         orig_i = unmatched_indices[local_i]

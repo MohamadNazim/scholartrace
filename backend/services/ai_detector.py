@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional, Tuple
 
@@ -322,8 +323,11 @@ def analyze_ai_stylometry(
         detector = _get_neural_detector() if use_neural else None
         lm_pair = _get_lm_scorer() if use_neural else None
         neural_loaded = detector is not None
+        ai_t0 = time.perf_counter()
 
         for sec in scored_sections:
+            if len(metrics) >= 1 and (time.perf_counter() - ai_t0) >= 20.0:
+                break
             mwc = _masked_word_count(sec.masked_text) if sec.masked_text else sec.word_count
             chunk = _first_chunk(sec.masked_text)
             n_prob: Optional[float] = None
