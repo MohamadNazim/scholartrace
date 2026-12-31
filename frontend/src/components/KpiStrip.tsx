@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ShieldCheck, Sparkles, BookOpenCheck, Filter } from "lucide-react";
+import { ShieldCheck, Sparkles, BookOpenCheck, Filter, RotateCcw } from "lucide-react";
 import type { AuditReport } from "@/types/audit";
 
 interface KpiStripProps {
@@ -12,6 +12,7 @@ interface KpiStripProps {
   resolvedIds?: Set<string>;
   excludedSources: Set<string>;
   onToggleExcludeSource?: (sourceKey: string) => void;
+  onRetry?: () => void;
 }
 
 export default function KpiStrip({
@@ -22,8 +23,10 @@ export default function KpiStrip({
   resolvedIds = new Set<string>(),
   excludedSources,
   onToggleExcludeSource,
+  onRetry,
 }: KpiStripProps) {
-  const insufficientText = report.total_words < 50;
+  const wordCount = report.total_words;
+  const insufficientText = wordCount < 50;
   const originalityUnavailable = insufficientText || report.originality_score === null;
 
   const activeMatches = report.plagiarism_matches.filter((m) => {
@@ -113,7 +116,9 @@ export default function KpiStrip({
     ? "Section Drift Flagged"
     : "Consistent Voice";
 
-  const citationsUnavailable = insufficientText || report.citation_health_score === null;
+  const citationsUnavailable = report.citation_health_score === null;
+  const totalRefs = report.references.length;
+  const totalCitationSignals = totalRefs + report.citation_issues.length;
 
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -127,7 +132,15 @@ export default function KpiStrip({
         </div>
         <div className="mt-2 flex items-baseline gap-2">
           {displayedOriginality === null ? (
-            <span className="font-mono text-2xl font-bold text-[#475569]">N/A</span>
+            insufficientText ? (
+              <span className="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-sm font-semibold text-[#475569]">
+                Needs 50+ Words
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-sm font-semibold text-[#D97706]">
+                Scan Incomplete
+              </span>
+            )
           ) : (
             <span
               className={`font-mono text-2xl font-bold ${
@@ -151,16 +164,26 @@ export default function KpiStrip({
         </div>
         <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5">
           <p className="text-xs text-[#475569]">
-            {insufficientText
-              ? "Insufficient prose (< 50 words) for similarity audit"
+            {insufficientText && originalityUnavailable
+              ? `Found ${wordCount} prose words — add at least 50 words for a reliable scan.`
               : originalityUnavailable
-              ? "Temporarily unavailable — retry"
+              ? "Check timed out or failed transiently."
               : `${activeMatches.length} flagged span${
                   activeMatches.length === 1 ? "" : "s"
                 } (${resolvedCount} resolved${
                   excludedSources.size > 0 ? `, ${excludedSources.size} source excluded` : ""
                 })`}
           </p>
+          {originalityUnavailable && !insufficientText && onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-[#D97706] transition hover:bg-amber-100"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Retry
+            </button>
+          )}
           {!originalityUnavailable && selfMatchKeys.length > 0 && onToggleExcludeSource && (
             <button
               type="button"
@@ -198,34 +221,58 @@ export default function KpiStrip({
           <Sparkles className="h-4 w-4 text-[#7C3AED]" />
         </div>
         <div className="mt-2 flex items-baseline gap-2">
-          <span
-            className={`font-mono text-2xl font-bold ${
-              aiUnavailable
-                ? "text-[#475569]"
-                : (ai.ai_risk_score ?? 0) >= 50
-                ? "text-[#7C3AED]"
-                : "text-[#16A34A]"
-            }`}
-          >
-            {aiUnavailable ? "N/A" : `${ai.ai_risk_score}%`}
-          </span>
-          <span
-            className={`rounded px-1.5 py-0.5 text-xs font-medium ${
-              aiUnavailable
-                ? "bg-slate-100 text-[#475569]"
-                : aiLabel === "Consistent Voice"
-                ? "bg-emerald-50 text-[#16A34A]"
-                : "bg-purple-50 text-[#7C3AED]"
-            }`}
-          >
-            {aiLabel}
-          </span>
+          {aiUnavailable ? (
+            insufficientText ? (
+              <span className="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-sm font-semibold text-[#475569]">
+                Needs 50+ Words
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-sm font-semibold text-[#D97706]">
+                Scan Incomplete
+              </span>
+            )
+          ) : (
+            <>
+              <span
+                className={`font-mono text-2xl font-bold ${
+                  (ai.ai_risk_score ?? 0) >= 50 ? "text-[#7C3AED]" : "text-[#16A34A]"
+                }`}
+              >
+                {ai.ai_risk_score}%
+              </span>
+              <span
+                className={`rounded px-1.5 py-0.5 text-xs font-medium ${
+                  aiLabel === "Consistent Voice"
+                    ? "bg-emerald-50 text-[#16A34A]"
+                    : "bg-purple-50 text-[#7C3AED]"
+                }`}
+              >
+                {aiLabel}
+              </span>
+            </>
+          )}
         </div>
-        <p className="mt-1 line-clamp-1 text-xs text-[#475569]" title={ai.trigger_reason}>
-          {!aiUnavailable && aiScoreNum < 12 && !ai.paper_wide_ai_risk
-            ? "No significant AI writing patterns detected"
-            : ai.trigger_reason}
-        </p>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5">
+          <p className="line-clamp-1 text-xs text-[#475569]" title={ai.trigger_reason}>
+            {aiUnavailable
+              ? insufficientText
+                ? `Found ${wordCount} prose words — add at least 50 words for a reliable scan.`
+                : "Check timed out or failed transiently."
+              : aiScoreNum < 12 && !ai.paper_wide_ai_risk
+              ? "No significant AI writing patterns detected"
+              : ai.trigger_reason}
+          </p>
+          {aiUnavailable && !insufficientText && onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-[#D97706] transition hover:bg-amber-100"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Retry
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Citation & Style Health */}
@@ -245,37 +292,63 @@ export default function KpiStrip({
         </div>
         <div className="mt-2 flex items-baseline gap-2">
           {citationsUnavailable ? (
-            <span className="font-mono text-2xl font-bold text-[#475569]">N/A</span>
+            totalCitationSignals === 0 ? (
+              <span className="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-sm font-semibold text-[#475569]">
+                No References
+              </span>
+            ) : scholarlyRefs.length === 0 && nonDoiCount > 0 ? (
+              <span className="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-sm font-semibold text-[#475569]">
+                Web Links Only
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-sm font-semibold text-[#D97706]">
+                Check Delayed
+              </span>
+            )
           ) : (
-            <span
-              className={`font-mono text-2xl font-bold ${
-                (report.citation_health_score ?? 0) >= 80
-                  ? "text-[#16A34A]"
-                  : (report.citation_health_score ?? 0) >= 55
-                  ? "text-[#D97706]"
-                  : "text-[#DC2626]"
-              }`}
-            >
-              {report.citation_health_score}%
-            </span>
-          )}
-          <span className="font-mono text-xs text-[#475569]">
-            {insufficientText
-              ? "0 citations"
-              : citationsUnavailable
-              ? "Temporarily unavailable — retry"
-              : `${verifiedScholarly}/${checkedScholarly} verified${
+            <>
+              <span
+                className={`font-mono text-2xl font-bold ${
+                  (report.citation_health_score ?? 0) >= 80
+                    ? "text-[#16A34A]"
+                    : (report.citation_health_score ?? 0) >= 55
+                    ? "text-[#D97706]"
+                    : "text-[#DC2626]"
+                }`}
+              >
+                {report.citation_health_score}%
+              </span>
+              <span className="font-mono text-xs text-[#475569]">
+                {`${verifiedScholarly}/${checkedScholarly} verified${
                   rateLimitedScholarly > 0 ? ` · ${rateLimitedScholarly} rate-limited` : ""
                 }${nonDoiCount > 0 ? ` · ${nonDoiCount} web/legal` : ""}`}
-          </span>
+              </span>
+            </>
+          )}
         </div>
-        <p className="mt-1 text-xs text-[#475569]">
-          {citationsUnavailable
-            ? "No citations or references detected"
-            : `${realCitationIssues.length} integrity issue${
-                realCitationIssues.length === 1 ? "" : "s"
-              }`}
-        </p>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5">
+          <p className="text-xs text-[#475569]">
+            {citationsUnavailable
+              ? totalCitationSignals === 0
+                ? "No References section or in-text citations found in this document."
+                : scholarlyRefs.length === 0 && nonDoiCount > 0
+                ? `${nonDoiCount} web/legal links found — no academic DOIs to verify.`
+                : `Parsed ${totalRefs} references — external database busy.`
+              : `${realCitationIssues.length} integrity issue${
+                  realCitationIssues.length === 1 ? "" : "s"
+                }`}
+          </p>
+          {citationsUnavailable && totalCitationSignals > 0 && !(scholarlyRefs.length === 0 && nonDoiCount > 0) && onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-[#D97706] transition hover:bg-amber-100"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Retry
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Boilerplate Masking Switch */}

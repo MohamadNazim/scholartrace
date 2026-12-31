@@ -298,13 +298,34 @@ export default function HomePage() {
                   </p>
                 </div>
               ) : (
-                <textarea
-                  rows={9}
-                  value={rawText}
-                  onChange={(e) => setRawText(e.target.value)}
-                  placeholder="Paste manuscript sections including Abstract, Introduction, Discussion, and References..."
-                  className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] p-3 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
-                />
+                <div>
+                  <textarea
+                    rows={9}
+                    value={rawText}
+                    onChange={(e) => setRawText(e.target.value)}
+                    placeholder="Paste manuscript sections including Abstract, Introduction, Discussion, and References..."
+                    className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] p-3 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
+                  />
+                  {(() => {
+                    const pastedWords = rawText.trim() ? rawText.trim().split(/\s+/).length : 0;
+                    return (
+                      <div className="mt-1.5 flex items-center justify-between text-xs">
+                        <span className="font-mono font-medium text-[#475569]">
+                          {pastedWords} {pastedWords === 1 ? "word" : "words"}
+                        </span>
+                        {pastedWords < 50 ? (
+                          <span className="font-medium text-[#D97706]">
+                            Add {50 - pastedWords} more {50 - pastedWords === 1 ? "word" : "words"} for full Originality &amp; AI scoring
+                          </span>
+                        ) : (
+                          <span className="font-medium text-[#16A34A]">
+                            Ready for full audit
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
               )}
 
               {/* Options Row */}
@@ -446,6 +467,7 @@ export default function HomePage() {
               resolvedCount={resolvedIds.size}
               resolvedIds={resolvedIds}
               excludedSources={excludedSources}
+              onRetry={() => startAudit()}
               onToggleExcludeSource={(sourceKey) =>
                 setExcludedSources((prev) => {
                   const next = new Set(prev);
