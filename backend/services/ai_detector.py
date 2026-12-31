@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import math
 import re
-import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional, Tuple
 
@@ -136,15 +135,16 @@ def _get_lm_scorer():
 
 
 def _score_chunk_neural(chunk_text: str, tok, mdl) -> Tuple[Optional[float], Optional[float]]:
-    """Return (0-100 AI probability, logit_diff = logit_ai - logit_human)."""
+    """Return (0-100 AI probability, logit_diff) using fixed 256-token window."""
     try:
         import torch
 
+        mdl.eval()
         inputs = tok(
             chunk_text,
             return_tensors="pt",
             truncation=True,
-            max_length=512,
+            max_length=256,
         )
         with torch.no_grad():
             outputs = mdl(**inputs)
@@ -169,14 +169,15 @@ def _score_chunk_neural(chunk_text: str, tok, mdl) -> Tuple[Optional[float], Opt
 
 
 def _compute_lm_perplexity(text: str, lm_pair) -> Tuple[float, bool]:
-    """Compute true causal LM perplexity via distilgpt2, with calibrated heuristic fallback."""
+    """Compute true causal LM perplexity via distilgpt2 using fixed 256-token window."""
     clean = re.sub(r"\[MASKED_(?:EQ|TOKEN|QUOTE)\]", "token", text).strip()
     if lm_pair is not None:
         try:
             import torch
 
             tok, mdl = lm_pair
-            enc = tok(clean, return_tensors="pt", truncation=True, max_length=320)
+            mdl.eval()
+            enc = tok(clean, return_tensors="pt", truncation=True, max_length=256)
             ids = enc.input_ids
             if ids.size(1) >= 8:
                 with torch.no_grad():
@@ -194,7 +195,7 @@ def _compute_lm_perplexity(text: str, lm_pair) -> Tuple[float, bool]:
     return round(max(14.0, min(95.0, approx_ppl)), 2), False
 
 
-def _first_chunk(text: str, max_words: int = 260) -> Optional[str]:
+def _first_chunk(text: str, max_words: int = 256) -> Optional[str]:
     clean = re.sub(r"\[MASKED_(?:EQ|TOKEN|QUOTE)\]", "", text).strip()
     words = clean.split()
     if len(words) < 15:
@@ -246,10 +247,10 @@ def analyze_ai_stylometry(
     use_neural: bool = True,
 ) -> AIStylometryResult:
     """
-    Deterministic 2-Model Contrastive Forensic AI Engine:
-      Layer 1: Academic-calibrated RoBERTa logit-margin scoring (1 deterministic chunk/section, <= 12 sections)
-      Layer 2: True causal LM perplexity (distilgpt2) + sentence-length burstiness + normalized cliché density
-      Layer 3: MAD-based intra-document voice drift & Hybrid AI section localization
+    100% Deterministic Smooth Contrastive AI Engine:
+      - Scores up to 6 evenly spaced prose sections (>= 80 masked words)
+      - Fixed 256-token window per section, model.eval(), torch.no_grad(), zero wall-clock cutoffs
+      - Smooth continuous blend of calibrated neural logit-margin, distilgpt2 perplexity, and burstiness
     """
     all_body_sections = [
         s for s in sections
@@ -271,7 +272,7 @@ def analyze_ai_stylometry(
             trigger_reason="Insufficient prose (< 50 words) for reliable AI stylometry.",
         )
 
-    prose_sections = [s for s, wc in sec_wc_pairs if wc >= 45]
+    prose_sections = [s for s, wc in sec_wc_pairs if wc >= 80]
     eval_sections = (
         prose_sections
         if prose_sections
@@ -313,9 +314,9 @@ def analyze_ai_stylometry(
             )
             sec_ldiffs.append(None)
     else:
-        # Deterministic section selection (up to 12 evenly spaced sections >= 45 masked words)
-        if len(eval_sections) > 12:
-            pick_indices = sorted({round(i * (len(eval_sections) - 1) / 11) for i in range(12)})
+        # Deterministically select up to 6 evenly spaced prose sections (>= 80w)
+        if len(eval_sections) > 6:
+            pick_indices = sorted({round(i * (len(eval_sections) - 1) / 5) for i in range(6)})
             scored_sections = [eval_sections[i] for i in pick_indices]
         else:
             scored_sections = eval_sections
@@ -323,13 +324,10 @@ def analyze_ai_stylometry(
         detector = _get_neural_detector() if use_neural else None
         lm_pair = _get_lm_scorer() if use_neural else None
         neural_loaded = detector is not None
-        ai_t0 = time.perf_counter()
 
         for sec in scored_sections:
-            if len(metrics) >= 1 and (time.perf_counter() - ai_t0) >= 20.0:
-                break
             mwc = _masked_word_count(sec.masked_text) if sec.masked_text else sec.word_count
-            chunk = _first_chunk(sec.masked_text)
+            chunk = _first_chunk(sec.masked_text, max_words=256)
             n_prob: Optional[float] = None
             ldiff: Optional[float] = None
             if detector is not None and chunk:
@@ -369,12 +367,7 @@ def analyze_ai_stylometry(
     mad_ppl = max(5.0, float(np.median(np.abs(ppls - median_ppl))) * 1.4826)
     mad_burst = max(1.5, float(np.median(np.abs(bursts - median_burst))) * 1.4826)
 
-    neural_vals = [m.neural_prob for m in metrics if m.neural_prob is not None]
-    valid_ldiffs = [ld for ld in sec_ldiffs if ld is not None]
-    median_ldiff = float(np.median(valid_ldiffs)) if valid_ldiffs else None
-
     drift_detected = False
-    hybrid_ai_detected = False
     flagged_sections: List[str] = []
 
     if len(metrics) >= 2:
@@ -387,141 +380,67 @@ def analyze_ai_stylometry(
             m.z_burstiness = round(float(z_burst), 2)
 
             sec_neural = m.neural_prob
-            sec_ld = sec_ldiffs[idx_m] if idx_m < len(sec_ldiffs) else None
             healthy_human = m.burstiness >= 8.0 and m.lexical_diversity >= 0.55
 
-            ppl_drift = mad_z_ppl < -1.8 and (sec_neural is None or sec_neural >= 50.0)
-            corroborated_by_burst = m.burstiness < 5.5 or mad_z_burst < -1.5
-            corroborated_by_neural = sec_neural is not None and sec_neural >= 70.0
-
             reasons: List[str] = []
-            if ppl_drift and (corroborated_by_burst or corroborated_by_neural) and not healthy_human:
+            if mad_z_ppl < -1.8 and (sec_neural is None or sec_neural >= 50.0) and not healthy_human:
                 reasons.append(f"Perplexity dropped {abs(mad_z_ppl):.2f} SD below paper median")
             if mad_z_burst < -1.8 and m.burstiness < 5.0 and (sec_neural is None or sec_neural >= 50.0):
                 reasons.append(f"Burstiness dropped {abs(mad_z_burst):.2f} SD below paper median")
-            if (
-                mad_z_ppl <= -1.3
-                and mad_z_burst <= -1.3
-                and m.burstiness < 5.0
-                and not healthy_human
-                and (sec_neural is None or sec_neural >= 50.0)
-            ):
-                reasons.append("Simultaneous drop in perplexity and sentence burstiness")
 
-            sec_cliches = _count_cliches(scored_sections[idx_m].masked_text)[0] if idx_m < len(scored_sections) else 0
-            sec_cliche_density = sec_cliches / max(0.25, m.word_count / 1000.0)
-            if (
-                sec_cliches >= 3
-                and sec_cliche_density >= 4.0
-                and (m.perplexity < 50.0 or m.burstiness < 6.0 or corroborated_by_neural)
-                and len(metrics) >= 3
-            ):
-                reasons.append(f"Concentrated synthetic phrasing ({sec_cliches} cliché markers)")
-
-            # Layer 3 Hybrid AI Localization via Logit-Margin Contrast (immune to softmax saturation)
-            if (
-                sec_ld is not None
-                and median_ldiff is not None
-                and m.word_count >= 45
-                and sec_ld >= 6.5
-                and (sec_ld - median_ldiff) >= 4.5
-                and m.burstiness < 6.5
-                and not healthy_human
-            ):
-                reasons.append(f"High neural AI spike vs. paper median (margin +{sec_ld - median_ldiff:.1f})")
-                hybrid_ai_detected = True
-
-            if reasons and m.word_count >= 45:
+            if reasons and m.word_count >= 80:
                 m.flagged_drift = True
-                m.reason = "; ".join(dict.fromkeys(reasons))
+                m.reason = "; ".join(reasons)
                 drift_detected = True
                 flagged_sections.append(m.section)
 
+    # Smooth continuous scoring across sections (no binary cliffs or time cutoffs)
+    sec_scores: List[float] = []
+    sec_weights: List[int] = []
+    for idx_m, m in enumerate(metrics):
+        ld = sec_ldiffs[idx_m] if idx_m < len(sec_ldiffs) else None
+        lm_ai = 100.0 / (1.0 + math.exp((m.perplexity - 26.0) / 7.0))
+        if m.burstiness == 0.0 and m.perplexity >= 42.0:
+            burst_ai = 12.0
+        else:
+            burst_ai = 100.0 / (1.0 + math.exp((m.burstiness - 3.8) / 1.1))
+        if ld is not None:
+            neural_cal = 100.0 / (1.0 + math.exp(-(ld - 2.8) / 2.2))
+            sec_s = 0.60 * neural_cal + 0.20 * lm_ai + 0.20 * burst_ai
+        else:
+            sec_s = 0.60 * (0.55 * lm_ai + 0.45 * burst_ai)
+        sec_scores.append(sec_s)
+        sec_weights.append(max(1, m.word_count))
+
+    continuous_score = sum(s * w for s, w in zip(sec_scores, sec_weights)) / max(1, sum(sec_weights))
+
     cliche_density_per_1k = cliche_count / max(0.5, total_prose_words / 1000.0)
-    floor_by_metrics = len(metrics) >= 2 and mean_ppl < 40.0 and mean_burst < 5.5
-    floor_by_cliches = (
-        cliche_count >= 3
-        and cliche_density_per_1k >= 3.0
-    )
-
-    weighted_neural = (
-        sum(m.neural_prob * m.word_count for m in metrics if m.neural_prob is not None)
-        / max(1, sum(m.word_count for m in metrics if m.neural_prob is not None))
-        if neural_vals
-        else None
-    )
-    weighted_ldiff = (
-        sum(ld * metrics[i].word_count for i, ld in enumerate(sec_ldiffs) if ld is not None)
-        / max(1, sum(metrics[i].word_count for i, ld in enumerate(sec_ldiffs) if ld is not None))
-        if valid_ldiffs
-        else None
-    )
-    min_ldiff = min(valid_ldiffs) if valid_ldiffs else -10.0
-
-    # Pure / Paper-wide AI floor: requires sustained high neural logit margin across sections
-    # (no human anchor sections) OR strong stylometric corroboration.
-    floor_by_neural = (
-        weighted_ldiff is not None
-        and weighted_neural is not None
-        and (
-            (weighted_ldiff >= 4.6 and min_ldiff >= 1.5 and mean_burst < 7.5)
-            or (weighted_neural >= 80.0 and (mean_burst < 5.0 or cliche_density_per_1k >= 2.5))
-            or (len(metrics) <= 3 and mean_burst < 4.2 and max(neural_vals) >= 85.0)
-        )
-    )
-    paper_wide_ai_risk = floor_by_metrics or floor_by_cliches or floor_by_neural
-
-    ai_highlight_spans: List[AIHighlightSpan] = []
-
+    floor_by_cliches = bool(cliche_count >= 4 and cliche_density_per_1k >= 3.0)
+    floor_by_override = bool(override_metrics is not None and len(metrics) >= 2 and mean_ppl < 40.0 and mean_burst < 5.5)
+    paper_wide_ai_risk = floor_by_cliches or floor_by_override
     if paper_wide_ai_risk:
         for m in metrics:
-            if m.perplexity < 42.0 or m.burstiness < 5.5 or floor_by_cliches or (m.neural_prob is not None and m.neural_prob >= 75.0):
-                m.flagged_drift = True
-                if not m.reason:
-                    m.reason = "Matches paper-wide AI writing profile"
-        for sec in scored_sections:
-            for s_txt in _split_sentences(sec.masked_text):
-                if len(s_txt.split()) >= 8:
-                    ai_highlight_spans.append(
-                        AIHighlightSpan(
-                            id=f"ai-{len(ai_highlight_spans) + 1}",
-                            section=sec.name,
-                            span_text=s_txt,
-                            reason="Sustained AI neural signature & uniform stylometry",
-                        )
-                    )
-                    if len(ai_highlight_spans) >= 8:
-                        break
-            if len(ai_highlight_spans) >= 8:
-                break
+            m.flagged_drift = True
+            if not m.reason:
+                m.reason = "Matches paper-wide uniform stylometric floor"
+        overall_ai_risk = round(float(max(72.0, min(95.0, continuous_score + 20.0))), 1)
+    else:
+        overall_ai_risk = round(float(max(0.0, min(100.0, continuous_score))), 1)
+        if overall_ai_risk >= 65.0:
+            paper_wide_ai_risk = True
 
-        ppl_contrib = max(0.0, (42.0 - min(mean_ppl, 42.0)) * 0.9)
-        burst_contrib = max(0.0, (5.8 - min(mean_burst, 5.8)) * 3.5)
-        cliche_contrib = min(22.0, cliche_count * 3.5)
-        stylometry_score = min(95.0, max(72.0, 72.0 + ppl_contrib + burst_contrib + cliche_contrib))
-        trigger_parts = []
-        if floor_by_metrics:
-            trigger_parts.append(f"mean perplexity {mean_ppl:.1f} < 40 & burstiness {mean_burst:.2f} < 5.5")
-        if floor_by_cliches:
-            trigger_parts.append(f"{cliche_count} synthetic phrasing markers ({cliche_density_per_1k:.1f}/1k words)")
-        if floor_by_neural and weighted_neural is not None:
-            trigger_parts.append(f"sustained neural AI confidence ({weighted_neural:.1f}%)")
-        trigger_reason = f"Global stylometric floor triggered ({'; '.join(trigger_parts)})."
-    elif drift_detected:
-        trigger_reason = f"Intra-paper style drift detected in: {', '.join(flagged_sections)}."
-        total_scored_prose_words = max(1, sum(m.word_count for m in metrics))
-        flagged_words = sum(m.word_count for m in metrics if m.flagged_drift)
-        flagged_word_ratio = flagged_words / total_scored_prose_words
-        base_classifier_risk = (
-            min(24.0, (weighted_neural or 0.0) * 0.25 + cliche_count * 1.5)
-            if weighted_neural is not None
-            else min(18.0, 6.0 + cliche_count * 2.0)
-        )
-        stylometry_score = min(95.0, base_classifier_risk + flagged_word_ratio * 65.0)
-        if hybrid_ai_detected:
-            stylometry_score = max(stylometry_score, 24.0)
-        for sec in eval_sections:
-            if sec.name in flagged_sections:
+    if overall_ai_risk < 12.0 and not paper_wide_ai_risk:
+        drift_detected = False
+        for m in metrics:
+            m.flagged_drift = False
+            m.reason = None
+        flagged_sections = []
+
+    ai_highlight_spans: List[AIHighlightSpan] = []
+    if drift_detected or paper_wide_ai_risk:
+        target_secs = flagged_sections if flagged_sections else [m.section for m in metrics]
+        for sec in scored_sections:
+            if sec.name in target_secs:
                 sents = _split_sentences(sec.masked_text)
                 if sents:
                     ai_highlight_spans.append(
@@ -529,61 +448,37 @@ def analyze_ai_stylometry(
                             id=f"ai-{len(ai_highlight_spans) + 1}",
                             section=sec.name,
                             span_text=sents[0],
-                            reason="Section-level AI signal / voice drift vs. paper baseline",
+                            reason="Elevated AI stylometric / neural probability",
                         )
                     )
-    else:
-        trigger_reason = "Consistent authorial voice; no global floor or intra-paper drift triggered."
-        stylometry_score = max(4.0, min(19.0, 6.0 + cliche_density_per_1k * 1.5 + max(0.0, 42.0 - min(mean_ppl, 42.0)) * 0.4))
+                    if len(ai_highlight_spans) >= 6:
+                        break
 
-    if drift_detected and not paper_wide_ai_risk:
-        blended = stylometry_score
-    elif paper_wide_ai_risk and weighted_neural is not None:
-        blended = max(78.0, 0.70 * weighted_neural + 0.30 * stylometry_score)
-    elif weighted_ldiff is not None:
-        # Calibrated temperature-scaled probability from logit margin (prevents 99.9% human saturation)
-        cal_prob = 100.0 / (1.0 + math.exp(-(weighted_ldiff - 3.0) / 1.8))
-        if min_ldiff < 1.0 and cliche_density_per_1k < 2.0 and mean_burst >= 5.0:
-            blended = min(14.5, 0.75 * stylometry_score + 0.25 * cal_prob)
-        else:
-            blended = 0.55 * cal_prob + 0.45 * stylometry_score
-    else:
-        blended = stylometry_score
-
-    if len(metrics) >= 3 and not drift_detected and not paper_wide_ai_risk:
-        blended *= 0.85
-
-    if blended < 12.0 and not paper_wide_ai_risk and not hybrid_ai_detected:
-        drift_detected = False
-        for m in metrics:
-            m.flagged_drift = False
-            m.reason = None
-        ai_highlight_spans = []
-        trigger_reason = "No significant AI writing patterns detected"
-
-    overall_ai_risk = round(float(max(0.0, min(100.0, blended))), 1)
     peak_candidates = [m.neural_prob for m in metrics if m.neural_prob is not None]
     peak_section_ai = round(float(max(peak_candidates)), 1) if peak_candidates else None
 
-    if hybrid_ai_detected and not paper_wide_ai_risk and overall_ai_risk < 65.0:
-        verdict_label = "Hybrid AI Detected"
-    elif overall_ai_risk >= 65.0 or paper_wide_ai_risk:
+    if overall_ai_risk >= 65.0:
         verdict_label = "High AI Probability"
     elif overall_ai_risk >= 20.0 or drift_detected:
         verdict_label = "Mixed / Hybrid Signals"
     else:
         verdict_label = "Consistent Voice"
 
-    # Reconcile trigger_reason so subtitle ALWAYS matches the active verdict band
-    if verdict_label == "High AI Probability" and not paper_wide_ai_risk:
-        trigger_reason = "Elevated AI writing probability detected across manuscript sections."
-    elif verdict_label in {"Mixed / Hybrid Signals", "Hybrid AI Detected"} and not drift_detected:
-        trigger_reason = "Moderate AI-like stylometry or AI-assisted phrasing detected across sections."
-    elif verdict_label == "Consistent Voice":
+    if verdict_label == "High AI Probability":
+        if override_metrics is not None and mean_ppl < 40.0 and mean_burst < 5.5:
+            trigger_reason = f"Global stylometric floor triggered (mean perplexity {mean_ppl:.1f} < 40 & burstiness {mean_burst:.2f} < 5.5)."
+        else:
+            trigger_reason = "Elevated AI writing probability detected across manuscript sections."
+    elif verdict_label == "Mixed / Hybrid Signals":
+        if drift_detected:
+            trigger_reason = f"Intra-paper style drift detected in: {', '.join(flagged_sections)}."
+        else:
+            trigger_reason = "Moderate AI-like stylometry or AI-assisted phrasing detected across sections."
+    else:
         trigger_reason = "No significant AI writing patterns detected"
 
     is_short = total_prose_words < 200 and override_metrics is None
-    if is_short and not paper_wide_ai_risk and not hybrid_ai_detected:
+    if is_short and overall_ai_risk < 65.0:
         ai_status = "short_text_low_confidence"
         trigger_reason = f"Short text (lower confidence) — {trigger_reason}"
     else:

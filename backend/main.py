@@ -116,7 +116,7 @@ async def _run_audit_pipeline(
         )
         if citation_style is not None:
             resolved_style: Literal["ieee", "apa7"] = citation_style
-            detected_style_label: Literal["IEEE", "APA 7th", "Author-Year (Conference)"] = (
+            detected_style_label: Literal["IEEE", "APA 7th", "Author-Year (Conference)", "Harvard (Author-Year)"] = (
                 "IEEE" if resolved_style == "ieee" else "APA 7th"
             )
         else:

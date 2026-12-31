@@ -147,7 +147,7 @@ def _clean_doi(raw_doi: str) -> str:
 
 def detect_citation_style_detail(
     prose_text: str, ref_text: str = ""
-) -> Tuple[Literal["ieee", "apa7"], Literal["IEEE", "APA 7th", "Author-Year (Conference)"]]:
+) -> Tuple[Literal["ieee", "apa7"], Literal["IEEE", "APA 7th", "Author-Year (Conference)", "Harvard (Author-Year)"]]:
     """Auto-detect IEEE, true APA 7th, or Author-Year (Conference) style."""
     style_key: Optional[Literal["ieee", "apa7"]] = None
     if ref_text.strip():
@@ -198,7 +198,26 @@ def detect_citation_style_detail(
     is_conf_ay = (bracket_ay_hits >= 1 and bracket_ay_hits >= paren_ay_hits * 0.4) or (
         len(ref_entries) >= 2 and apa_author_year_refs < 0.5 * len(ref_entries)
     )
-    return "apa7", ("Author-Year (Conference)" if is_conf_ay else "APA 7th")
+    if is_conf_ay:
+        return "apa7", "Author-Year (Conference)"
+
+    apa_markers = 0
+    harvard_markers = 0
+    for _, rtxt in ref_entries:
+        low_r = rtxt.lower()
+        pre_yr = rtxt.split("(")[0]
+        if re.search(r",\s*&|\s+&\s+", pre_yr) or "https://doi.org/" in low_r:
+            apa_markers += 1
+        if (
+            re.search(r",\s+and\s+", pre_yr, re.IGNORECASE)
+            or re.search(r"\bdoi:\s*10\.", low_r)
+            or "available online at:" in low_r
+        ):
+            harvard_markers += 1
+
+    if harvard_markers > apa_markers:
+        return "apa7", "Harvard (Author-Year)"
+    return "apa7", "APA 7th"
 
 
 def detect_citation_style(prose_text: str, ref_text: str = "") -> Literal["ieee", "apa7"]:
@@ -1628,7 +1647,7 @@ def audit_citations(
         surname = item["surname"]
         style_errors: List[str] = []
 
-        if citation_style == "apa7" and resolved_style_label != "Author-Year (Conference)":
+        if citation_style == "apa7" and resolved_style_label == "APA 7th":
             if doi and "https://doi.org/" not in raw_entry.lower():
                 style_errors.append("APA 7th requires full https://doi.org/... URL format.")
             has_apa_date = (
@@ -1912,7 +1931,7 @@ def audit_citations(
                         ref_id=r.ref_id,
                     )
                 )
-        if citation_style == "apa7" and resolved_style_label != "Author-Year (Conference)":
+        if citation_style == "apa7" and resolved_style_label == "APA 7th":
             sort_entries = [(item["sort_key"], item["raw_text"][:55].strip()) for item in parsed_refs if item["sort_key"]]
             inversions = [
                 sort_entries[i + 1][1]

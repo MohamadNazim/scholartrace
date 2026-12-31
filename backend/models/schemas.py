@@ -222,7 +222,7 @@ class AuditReport(BaseModel):
     job_id: str
     filename: str
     citation_style: Literal["ieee", "apa7"]
-    detected_style: Literal["IEEE", "APA 7th", "Author-Year (Conference)"] = "IEEE"
+    detected_style: Literal["IEEE", "APA 7th", "Author-Year (Conference)", "Harvard (Author-Year)"] = "IEEE"
     originality_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
     raw_originality_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
     unmasked_originality_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)

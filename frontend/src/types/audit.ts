@@ -179,7 +179,7 @@ export interface AuditReport {
   job_id: string;
   filename: string;
   citation_style: "ieee" | "apa7";
-  detected_style?: "IEEE" | "APA 7th" | "Author-Year (Conference)";
+  detected_style?: "IEEE" | "APA 7th" | "Author-Year (Conference)" | "Harvard (Author-Year)";
   originality_score: number | null;
   raw_originality_score?: number | null;
   unmasked_originality_score: number | null;
