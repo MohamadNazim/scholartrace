@@ -208,6 +208,13 @@ export default function EvidenceInspector({
   const ringCirc = 2 * Math.PI * ringR;
   const ringOffset = ringCirc * (1 - (computedOriginality ?? 100) / 100);
 
+  const ringColor =
+    computedOriginality === null || computedOriginality >= 95
+      ? "#10B981"
+      : computedOriginality >= 80
+      ? "#F59E0B"
+      : "#EF4444";
+
   const heroTitle =
     computedOriginality === null
       ? "Audit Completed"
@@ -228,38 +235,62 @@ export default function EvidenceInspector({
       ? "High AI likelihood"
       : "Mixed writing signals";
 
-  const aiTone: "emerald" | "amber" =
-    aiPct === null || (aiPct < 20 && driftedCount === 0) ? "emerald" : "amber";
+  const plagAccent: "emerald" | "amber" | "crimson" =
+    plagPct === null || plagPct < 5 ? "emerald" : "crimson";
+  const plagStatusWord = plagAccent === "emerald" ? "Healthy" : "Action Needed";
+
+  const aiAccent: "emerald" | "amber" | "crimson" =
+    aiPct === null || (aiPct < 20 && driftedCount === 0)
+      ? "emerald"
+      : aiPct >= 65
+      ? "crimson"
+      : "amber";
+  const aiStatusWord =
+    aiAccent === "emerald"
+      ? "Healthy"
+      : aiAccent === "crimson"
+      ? "Action Needed"
+      : "Attention";
+
+  const refAccent: "emerald" | "crimson" = citNeedAttn === 0 ? "emerald" : "crimson";
+  const refStatusWord = refAccent === "emerald" ? "Verified" : "Action Needed";
+
+  const fmtAccent: "emerald" | "amber" = layoutIssuesCount === 0 ? "emerald" : "amber";
+  const fmtStatusWord = fmtAccent === "emerald" ? "Clean" : "Attention";
 
   type PlateSpec = {
     id: "evidence" | "drift" | "citations" | "formatting";
     title: string;
+    statusWord: string;
     value: string;
     subtitle: string;
-    accent: "emerald" | "amber" | "cobalt";
+    accent: "emerald" | "amber" | "crimson";
   };
 
   const ceramicPlates: PlateSpec[] = [
     {
       id: "evidence",
       title: "Plagiarism",
+      statusWord: plagStatusWord,
       value: plagPct !== null ? `${plagPct}%` : "N/A",
       subtitle:
         activeMatches.length === 0
           ? "No copied text"
           : `${activeMatches.length} matched ${activeMatches.length === 1 ? "span" : "spans"}`,
-      accent: activeMatches.length === 0 ? "emerald" : "amber",
+      accent: plagAccent,
     },
     {
       id: "drift",
       title: "AI Detection",
+      statusWord: aiStatusWord,
       value: aiPct !== null ? `${aiPct}%` : "N/A",
       subtitle: aiSubtitle,
-      accent: aiTone,
+      accent: aiAccent,
     },
     {
       id: "citations",
       title: "Referencing",
+      statusWord: refStatusWord,
       value: citTotal > 0 ? `${verifiedScholarly}/${citTotal}` : "0/0",
       subtitle:
         citTotal === 0
@@ -267,32 +298,36 @@ export default function EvidenceInspector({
           : citNeedAttn === 0
           ? `${report.detected_style} · Verified`
           : `${citNeedAttn} need review`,
-      accent: "cobalt",
+      accent: refAccent,
     },
     {
       id: "formatting",
       title: "Formatting",
+      statusWord: fmtStatusWord,
       value: layoutIssuesCount === 0 ? "Clean" : `${layoutIssuesCount} ${layoutIssuesCount === 1 ? "Issue" : "Issues"}`,
-      subtitle: `${layoutLabel} · ${layoutIssuesCount} errors`,
-      accent: layoutIssuesCount === 0 ? "emerald" : "amber",
+      subtitle: `${layoutLabel} · ${layoutIssuesCount} ${layoutIssuesCount === 1 ? "error" : "errors"}`,
+      accent: fmtAccent,
     },
   ];
 
   const accentStyles = {
     emerald: {
       slit: "bg-[#10B981]",
+      status: "text-[#047857]",
       value: "text-[#047857]",
       glow: "radial-gradient(circle at 100% 100%, rgba(16,185,129,0.22), transparent 68%)",
     },
     amber: {
       slit: "bg-[#F59E0B]",
+      status: "text-[#B45309]",
       value: "text-[#B45309]",
       glow: "radial-gradient(circle at 100% 100%, rgba(245,158,11,0.24), transparent 68%)",
     },
-    cobalt: {
-      slit: "bg-[#2563EB]",
-      value: "text-[#1D4ED8]",
-      glow: "radial-gradient(circle at 100% 100%, rgba(37,99,235,0.22), transparent 68%)",
+    crimson: {
+      slit: "bg-[#EF4444]",
+      status: "text-[#DC2626]",
+      value: "text-[#B91C1C]",
+      glow: "radial-gradient(circle at 100% 100%, rgba(239,68,68,0.22), transparent 68%)",
     },
   };
 
@@ -354,7 +389,7 @@ export default function EvidenceInspector({
                     cy="34"
                     r={ringR}
                     fill="none"
-                    stroke="#10B981"
+                    stroke={ringColor}
                     strokeWidth="6"
                     strokeLinecap="round"
                     strokeDasharray={ringCirc}
@@ -399,8 +434,13 @@ export default function EvidenceInspector({
                     aria-hidden="true"
                   />
                   <div className="relative">
-                    <div className="text-[13px] font-bold text-[#0B1120]">
-                      {plate.title}
+                    <div className="flex items-baseline justify-between gap-1">
+                      <span className="text-[13px] font-bold text-[#0B1120]">
+                        {plate.title}
+                      </span>
+                      <span className={`text-[11px] font-extrabold ${sty.status}`}>
+                        {plate.statusWord}
+                      </span>
                     </div>
                     <div
                       className={`mt-1.5 text-[20px] font-extrabold leading-tight tracking-tight sm:text-[21px] ${sty.value}`}

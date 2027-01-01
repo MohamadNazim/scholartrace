@@ -20,7 +20,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 const EPHEMERAL_STAGES = [
   "Reading manuscript structure",
-  "Checking originality",
+  "Checking plagiarism & originality",
   "Verifying scholarly references",
   "Analyzing writing consistency",
 ];
@@ -98,6 +98,7 @@ export default function HomePage() {
   const [displayedStage, setDisplayedStage] = useState(0);
   const [stagePhase, setStagePhase] = useState<"active" | "checked" | "fading">("active");
   const [scanTransition, setScanTransition] = useState<"idle" | "completing" | "exiting">("idle");
+  const [displayPct, setDisplayPct] = useState(0);
   const stageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingResultRef = useRef<AuditReport | null>(null);
 
@@ -122,10 +123,10 @@ export default function HomePage() {
         const tFade = setTimeout(() => {
           setIntroPhase("fading");
           setHomeRevealed(true);
-        }, 3800);
+        }, 3300);
         const tDone = setTimeout(() => {
           setIntroPhase("hidden");
-        }, 4250);
+        }, 3750);
         return () => {
           clearTimeout(tFade);
           clearTimeout(tDone);
@@ -159,12 +160,37 @@ export default function HomePage() {
     };
   }, []);
 
+  // Smooth live percentage counter (0 -> 94 across phases, snap to 100 on completion)
+  useEffect(() => {
+    if (report) return;
+    if (scanTransition !== "idle") {
+      setDisplayPct(100);
+      return;
+    }
+    if (jobStatus?.status !== "running") {
+      setDisplayPct(0);
+      return;
+    }
+    const target = Math.max(8, Math.min(94, jobStatus.progress ?? 12));
+    const timer = setInterval(() => {
+      setDisplayPct((prev) => {
+        if (prev >= target) {
+          // Gently creep up to 94 max while waiting on backend
+          return prev < 94 ? Math.min(94, prev + 1) : prev;
+        }
+        const step = Math.max(1, Math.ceil((target - prev) / 4));
+        return Math.min(target, prev + step);
+      });
+    }, 90);
+    return () => clearInterval(timer);
+  }, [report, jobStatus?.status, jobStatus?.progress, scanTransition]);
+
   // Ref-safe completion state machine (never cancelled by setJobId(null))
   useEffect(() => {
     if (scanTransition !== "completing") return;
     const t = setTimeout(() => {
       setScanTransition("exiting");
-    }, 350);
+    }, 250);
     return () => clearTimeout(t);
   }, [scanTransition]);
 
@@ -546,17 +572,14 @@ export default function HomePage() {
   }
 
   // =========================================================================
-  // SCREEN 2: 2027 Sculpted 3D Ceramic Live Scan Stage
+  // SCREEN 2: Full-Screen Live Scan Loading Experience (No Box, Live %)
   // =========================================================================
   if (isScanning) {
-    const pct =
-      scanTransition !== "idle"
-        ? 100
-        : Math.max(12, Math.min(94, jobStatus?.progress ?? 14));
+    const pct = scanTransition !== "idle" ? 100 : displayPct;
     const isCompletePhase = scanTransition !== "idle";
 
     return (
-      <div className="flex min-h-screen flex-col bg-[#F5F7FA] font-jakarta text-[#0B1120]">
+      <div className="flex min-h-screen flex-col bg-[#F8FAFC] font-jakarta text-[#0B1120]">
         <header className="h-16 border-b border-[#E5E7EB] bg-white px-4 sm:px-6">
           <div className="mx-auto flex h-full max-w-5xl items-center justify-between">
             <AuthentinBrand
@@ -574,71 +597,68 @@ export default function HomePage() {
         </header>
 
         <main
-          className={`flex flex-1 flex-col items-center justify-center px-4 py-12 transition-all duration-250 ease-in ${
+          className={`relative flex min-h-[calc(100vh-4rem)] w-full flex-col items-center justify-center overflow-hidden bg-[#F8FAFC] px-6 text-center transition-all duration-250 ease-out ${
             scanTransition === "exiting"
-              ? "-translate-y-2 opacity-0"
-              : "translate-y-0 opacity-100"
+              ? "scale-[0.99] opacity-0"
+              : "scale-100 opacity-100"
           }`}
         >
-          {/* Outer Sculpted Recessed 3D Tray */}
-          <div className="w-full max-w-[520px] rounded-[24px] bg-[#E9EEF5] p-3 shadow-[inset_0_2px_8px_rgba(15,23,42,0.10)]">
-            {/* Elevated Matte-White 3D Ceramic Plate */}
-            <div className="relative overflow-hidden rounded-[18px] border border-white/90 border-b-[4px] border-b-[#CBD5E1] bg-white p-8 text-center shadow-[0_14px_30px_-10px_rgba(15,23,42,0.14)]">
-              {/* Top Inlaid Animated Light-Slit Channel */}
+          {/* Ambient 60fps Radial Sapphire & Emerald Light Breath */}
+          <div
+            className="authentin-ambient-breath pointer-events-none absolute inset-0"
+            style={{
+              background:
+                "radial-gradient(circle at 35% 35%, rgba(37, 99, 235, 0.11), transparent 52%), radial-gradient(circle at 65% 65%, rgba(16, 185, 129, 0.11), transparent 52%)",
+            }}
+            aria-hidden="true"
+          />
+
+          <div className="relative z-10 flex w-full max-w-2xl flex-col items-center">
+            <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-[#2563EB]">
+              VERIFYING YOUR MANUSCRIPT
+            </p>
+
+            <div className="mt-4 text-6xl font-extrabold tracking-tight text-[#0B1120] tabular-nums sm:text-7xl">
+              {pct}%
+            </div>
+
+            <h1 className="mt-3 bg-gradient-to-r from-[#0B1120] via-[#1D4ED8] to-[#0B1120] bg-[length:200%_auto] bg-clip-text text-2xl font-extrabold tracking-tight text-transparent animate-shimmer sm:text-4xl">
+              Better things take time. Please wait.
+            </h1>
+
+            {/* Wide Open Precision Scan Rail */}
+            <div className="mt-8 h-1.5 w-full max-w-xl overflow-hidden rounded-full bg-[#E2E8F0]">
               <div
-                className="authentin-light-sweep absolute left-0 right-0 top-0 h-[3px] w-full rounded-full"
-                aria-hidden="true"
+                className="h-full rounded-full bg-gradient-to-r from-[#2563EB] to-[#10B981] transition-all duration-200 ease-out"
+                style={{ width: `${pct}%` }}
               />
+            </div>
 
-              {/* Centered Smoked-Obsidian 3D Medallion */}
-              <div className="authentin-halo-pulse mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#0B1120]">
-                <AuthentinMark className="h-9 w-9 shrink-0" />
-              </div>
+            <p className="mt-4 max-w-full truncate text-[13.5px] font-bold text-[#0B1120]">
+              {scanLabel}
+            </p>
 
-              <h1 className="mt-6 text-2xl font-extrabold tracking-tight text-[#0B1120]">
-                Verifying your manuscript
-              </h1>
-              <p className="mt-1.5 text-sm font-semibold text-[#334155]">
-                Better things take time. Please wait.
-              </p>
-
-              {/* Recessed 3D Light-Groove Progress Bar (No Fake Percentages) */}
-              <div className="mt-7 h-2 w-full overflow-hidden rounded-full bg-[#E9EEF5] p-[1px] shadow-[inset_0_1px_3px_rgba(15,23,42,0.14)]">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ease-out ${
-                    isCompletePhase ? "bg-[#10B981]" : "authentin-light-sweep"
+            {/* Single Smooth Gliding Stage Line */}
+            <div className="mt-2.5 flex h-6 items-center justify-center overflow-hidden">
+              {isCompletePhase ? (
+                <span className="inline-flex items-center gap-1.5 text-[14px] font-bold text-[#047857]">
+                  <span>Verification complete</span>
+                  <Check className="h-4 w-4 text-[#10B981]" strokeWidth={2.75} />
+                </span>
+              ) : (
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#1E293B] transition-all duration-200 ${
+                    stagePhase === "fading"
+                      ? "-translate-y-2 opacity-0"
+                      : "translate-y-0 opacity-100"
                   }`}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-
-              {/* Crisp Sculpted Filename Chip */}
-              <div className="mt-4 inline-flex max-w-full items-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-1 text-[12.5px] font-bold text-[#0B1120]">
-                <span className="truncate">{scanLabel}</span>
-              </div>
-
-              {/* Single Ephemeral Active Stage Line */}
-              <div className="mt-5 flex h-6 items-center justify-center">
-                {isCompletePhase ? (
-                  <span className="inline-flex items-center gap-1.5 text-[13.5px] font-bold text-[#047857]">
-                    <span>Verification complete</span>
+                >
+                  <span>{EPHEMERAL_STAGES[displayedStage]}</span>
+                  {stagePhase === "checked" && (
                     <Check className="h-4 w-4 text-[#10B981]" strokeWidth={2.75} />
-                  </span>
-                ) : (
-                  <span
-                    className={`inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[#1E293B] transition-all duration-200 ${
-                      stagePhase === "fading"
-                        ? "-translate-y-1 opacity-0"
-                        : "translate-y-0 opacity-100"
-                    }`}
-                  >
-                    <span>{EPHEMERAL_STAGES[displayedStage]}</span>
-                    {stagePhase === "checked" && (
-                      <Check className="h-4 w-4 text-[#10B981]" strokeWidth={2.75} />
-                    )}
-                  </span>
-                )}
-              </div>
+                  )}
+                </span>
+              )}
             </div>
           </div>
         </main>
@@ -653,19 +673,27 @@ export default function HomePage() {
     <div className="relative min-h-screen bg-[#FAF9F6] text-[#0F172A]">
       {introPhase !== "hidden" && (
         <div
-          className={`fixed inset-0 z-[100] flex items-center justify-center bg-white px-6 text-center transition-all duration-[450ms] ease-out ${
-            introPhase === "fading"
-              ? "pointer-events-none scale-[1.02] opacity-0"
-              : "scale-100 opacity-100"
+          className={`fixed inset-0 z-[100] flex items-center justify-center px-6 text-center transition-colors duration-[450ms] ease-out ${
+            introPhase === "fading" ? "pointer-events-none bg-white/0" : "bg-white"
           }`}
           aria-hidden="true"
         >
           <div className="authentin-intro-command flex max-w-full flex-col items-center text-center md:max-w-[65vw]">
-            <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-6">
+            <div
+              className={`flex flex-col items-center gap-3 transition-all duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:flex-row sm:gap-6 ${
+                introPhase === "fading"
+                  ? "-translate-y-[36vh] scale-[0.36] opacity-0 sm:-translate-x-[16vw]"
+                  : "translate-x-0 translate-y-0 scale-100 opacity-100"
+              }`}
+            >
               <AuthentinMark className="h-16 w-16 shrink-0 sm:h-24 sm:w-24 md:h-28 md:w-28" />
               <AuthentinWordmark className="text-4xl font-bold tracking-[-0.03em] sm:text-6xl md:text-8xl" />
             </div>
-            <p className="mt-4 font-sans text-base font-semibold tracking-[-0.01em] text-[#334155] sm:mt-5 sm:text-xl md:text-2xl">
+            <p
+              className={`mt-4 font-sans text-base font-semibold tracking-[-0.01em] text-[#334155] transition-opacity duration-300 sm:mt-5 sm:text-xl md:text-2xl ${
+                introPhase === "fading" ? "opacity-0" : "opacity-100"
+              }`}
+            >
               Originality, Proven. Citations, Verified.
             </p>
           </div>
