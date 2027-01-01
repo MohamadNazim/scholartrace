@@ -119,10 +119,10 @@ export default function HomePage() {
         const tFade = setTimeout(() => {
           setIntroPhase("fading");
           setHomeRevealed(true);
-        }, 1000);
+        }, 3000);
         const tDone = setTimeout(() => {
           setIntroPhase("hidden");
-        }, 1400);
+        }, 3400);
         return () => {
           clearTimeout(tFade);
           clearTimeout(tDone);
@@ -334,8 +334,8 @@ export default function HomePage() {
   // =========================================================================
   if (report) {
     return (
-      <div className="min-h-screen bg-[#FAF9F6] text-[#0F172A]">
-        <header className="h-16 border-b border-[#E5E5E0] bg-white">
+      <div className="min-h-screen bg-[#F3F6FA] font-jakarta text-[#090D16]">
+        <header className="h-16 border-b border-[#DCE3EE] bg-white">
           <div className="mx-auto flex h-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <button
@@ -344,12 +344,12 @@ export default function HomePage() {
                 className="shrink-0 transition hover:opacity-90"
               >
                 <AuthentinBrand
-                  markClassName="h-7 w-7 sm:h-[34px] sm:w-[34px]"
-                  wordmarkClassName="text-[19px] sm:text-[26px] font-bold leading-tight"
+                  markClassName="h-8 w-8 sm:h-[38px] sm:w-[38px]"
+                  wordmarkClassName="text-[21px] sm:text-[29px] font-bold leading-tight"
                 />
               </button>
-              <span className="hidden h-4 w-px bg-[#E5E5E0] sm:inline-block" />
-              <span className="hidden truncate font-mono text-xs font-medium text-[#334155] md:inline">
+              <span className="hidden h-4 w-px bg-[#DCE3EE] sm:inline-block" />
+              <span className="hidden truncate font-jmono text-xs font-bold text-[#090D16] md:inline">
                 {report.filename} &middot; {report.total_words.toLocaleString()} words
               </span>
             </div>
@@ -358,9 +358,9 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleReset}
-                className="no-print inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] transition hover:bg-[#FAF9F6]"
+                className="no-print inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#090D16] transition hover:bg-[#F3F6FA]"
               >
-                <Plus className="h-3.5 w-3.5 text-[#334155]" />
+                <Plus className="h-3.5 w-3.5 text-[#090D16]" />
                 <span className="hidden sm:inline">New Scan</span>
               </button>
               <ExportReport report={report} />
@@ -370,15 +370,15 @@ export default function HomePage() {
 
         <main className="mx-auto max-w-5xl px-4 py-5 sm:px-6">
           {/* Mobile Segmented Switcher (< 1024px) */}
-          <div className="sticky top-0 z-10 bg-[#FAF9F6]/95 pb-3 pt-1 backdrop-blur lg:hidden">
-            <div className="grid grid-cols-2 rounded-xl border border-[#CBD5E1] bg-white p-1">
+          <div className="sticky top-0 z-10 bg-[#F3F6FA] pb-3 pt-1 lg:hidden">
+            <div className="grid grid-cols-2 rounded-xl border border-[#DCE3EE] bg-white p-1">
               <button
                 type="button"
                 onClick={() => setMobileResultTab("overview")}
                 className={`rounded-lg py-2 text-xs font-bold transition ${
                   mobileResultTab === "overview"
-                    ? "bg-[#0F172A] text-white"
-                    : "text-[#334155] hover:text-[#0F172A]"
+                    ? "bg-[#090D16] text-white"
+                    : "text-[#1E293B] hover:text-[#090D16]"
                 }`}
               >
                 Audit Overview
@@ -388,8 +388,8 @@ export default function HomePage() {
                 onClick={() => setMobileResultTab("manuscript")}
                 className={`rounded-lg py-2 text-xs font-bold transition ${
                   mobileResultTab === "manuscript"
-                    ? "bg-[#0F172A] text-white"
-                    : "text-[#334155] hover:text-[#0F172A]"
+                    ? "bg-[#090D16] text-white"
+                    : "text-[#1E293B] hover:text-[#090D16]"
                 }`}
               >
                 Manuscript
@@ -406,7 +406,6 @@ export default function HomePage() {
               <ManuscriptViewer
                 report={report}
                 maskingEnabled={maskingEnabled}
-                onToggleMasking={() => setMaskingEnabled((v) => !v)}
                 selectedSpanId={selectedSpanId}
                 onSelectSpan={(id) => {
                   setSelectedSpanId(id);
@@ -449,6 +448,15 @@ export default function HomePage() {
                 onReplaceGhost={(refId, sug) =>
                   setReplacedRefs((prev) => ({ ...prev, [refId]: sug }))
                 }
+                onJumpToSection={(sectionName) => {
+                  setMobileResultTab("manuscript");
+                  setTimeout(() => {
+                    const el = document.getElementById(
+                      `sec-${sectionName.replace(/\s+/g, "-").toLowerCase()}`
+                    );
+                    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }, 60);
+                }}
               />
             </div>
           </div>
@@ -472,8 +480,8 @@ export default function HomePage() {
         <header className="h-16 border-b border-[#E5E5E0] bg-white">
           <div className="mx-auto flex h-full max-w-5xl items-center justify-between px-4 sm:px-6">
             <AuthentinBrand
-              markClassName="h-8 w-8 sm:h-[34px] sm:w-[34px]"
-              wordmarkClassName="text-[22px] sm:text-[26px] font-bold leading-tight"
+              markClassName="h-8 w-8 sm:h-[38px] sm:w-[38px]"
+              wordmarkClassName="text-[21px] sm:text-[29px] font-bold leading-tight"
             />
             <button
               type="button"
@@ -579,8 +587,8 @@ export default function HomePage() {
         <header className="h-16 border-b border-[#E5E5E0] bg-white">
           <div className="mx-auto flex h-full max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
             <AuthentinBrand
-              markClassName="h-8 w-8 sm:h-[34px] sm:w-[34px]"
-              wordmarkClassName="text-[22px] sm:text-[26px] font-bold leading-tight"
+              markClassName="h-8 w-8 sm:h-[38px] sm:w-[38px]"
+              wordmarkClassName="text-[21px] sm:text-[29px] font-bold leading-tight"
             />
             <nav
               aria-label="Product sections"

@@ -51,6 +51,7 @@ interface EvidenceInspectorProps {
   onToggleExcludeSource: (sourceKey: string) => void;
   replacedRefs: Record<string, ReplacementSuggestion>;
   onReplaceGhost: (refId: string, suggestion: ReplacementSuggestion) => void;
+  onJumpToSection?: (sectionName: string) => void;
 }
 
 export default function EvidenceInspector({
@@ -63,8 +64,10 @@ export default function EvidenceInspector({
   onToggleExcludeSource,
   replacedRefs,
   onReplaceGhost,
+  onJumpToSection,
 }: EvidenceInspectorProps) {
   const [viewMode, setViewMode] = useState<"overview" | "evidence" | "drift" | "citations" | "formatting">("overview");
+  const [showAllAttention, setShowAllAttention] = useState(false);
   const [formattedRefs, setFormattedRefs] = useState<Record<string, { text: string; cached: boolean }>>({});
   const [formattingId, setFormattingId] = useState<string | null>(null);
   const [formatError, setFormatError] = useState<string | null>(null);
@@ -341,54 +344,327 @@ export default function EvidenceInspector({
 
   const viewTitle: Record<Exclude<typeof viewMode, "overview">, string> = {
     evidence: `Originality (${report.plagiarism_matches.length})`,
-    drift: "AI Voice Drift",
-    citations: `Citations (${report.references.length})`,
-    formatting: `Formatting (${(report.layout_issues ?? []).length})`,
+    drift: "AI Voice Consistency",
+    citations: `Citations & DOIs (${report.references.length})`,
+    formatting: `Manuscript Structure (${(report.layout_issues ?? []).length})`,
   };
 
+  const activeMatchesCount = report.plagiarism_matches.filter(
+    (m) =>
+      !resolvedIds.has(m.id) &&
+      !excludedSources.has((m.source_doi || m.source_title).toLowerCase())
+  ).length;
+  const driftedSectionsList = report.ai_stylometry.section_metrics.filter((s) => s.flagged_drift);
+  const driftedCount = driftedSectionsList.length;
+  const layoutIssuesCount = (report.layout_issues ?? []).length;
+  const citTotal = checkedScholarly || scholarlyRefs.length;
+  const citNeedAttn = Math.max(0, citTotal - verifiedScholarly);
+  const citPct = citTotal > 0 ? Math.round((verifiedScholarly / citTotal) * 100) : 100;
+  const origPct = computedOriginality !== null ? Math.round(computedOriginality) : 100;
+  const aiPct = aiScore !== null && aiScore !== undefined ? Math.round(aiScore) : 0;
+  const aiConsistencyPct = Math.max(0, Math.min(100, 100 - aiPct));
+
+  // Ring geometry (radius 32, circumference 201.06)
+  const ringR = 32;
+  const ringCirc = 2 * Math.PI * ringR;
+  const ringOffset = ringCirc * (1 - (computedOriginality ?? 100) / 100);
+
+  const heroTitle =
+    computedOriginality === null
+      ? "Audit Summary"
+      : computedOriginality >= 95
+      ? "Originality Verified"
+      : "Originality Review Needed";
+
+  const heroSummary = [
+    citTotal > 0 ? `${verifiedScholarly} of ${citTotal} citations verified` : "No scholarly DOIs to verify",
+    driftedCount > 0
+      ? `${driftedCount} ${driftedCount === 1 ? "section" : "sections"} flagged for voice review`
+      : "consistent voice across all sections",
+  ].join(" · ");
+
+  const layoutPrefix = report.two_column_detected ? "2-column" : "Manuscript";
+
+  const metricCards: {
+    id: "evidence" | "drift" | "citations" | "formatting";
+    title: string;
+    pill: string;
+    pillClass: string;
+    desc: string;
+    barPct: number;
+    barColor: string;
+  }[] = [
+    {
+      id: "evidence",
+      title: "Originality",
+      pill: computedOriginality !== null ? `${computedOriginality}%` : "Review",
+      pillClass:
+        computedOriginality === null || computedOriginality >= 85
+          ? "bg-emerald-100 text-[#047857]"
+          : computedOriginality >= 65
+          ? "bg-amber-100 text-[#B45309]"
+          : "bg-red-100 text-[#B91C1C]",
+      desc:
+        activeMatchesCount === 0
+          ? "No plagiarized passages detected"
+          : `${activeMatchesCount} matched ${activeMatchesCount === 1 ? "passage needs" : "passages need"} review`,
+      barPct: origPct,
+      barColor:
+        origPct >= 85 ? "bg-[#10B981]" : origPct >= 65 ? "bg-[#D97706]" : "bg-[#DC2626]",
+    },
+    {
+      id: "drift",
+      title: "AI Voice Consistency",
+      pill: aiScore !== null && aiScore !== undefined ? `${aiPct}% ${aiBand}` : "Review",
+      pillClass:
+        aiScore === null || aiScore === undefined || (aiPct < 20 && driftedCount === 0)
+          ? "bg-emerald-100 text-[#047857]"
+          : aiPct < 65
+          ? "bg-amber-100 text-[#B45309]"
+          : "bg-purple-100 text-[#6D28D9]",
+      desc:
+        driftedCount > 0
+          ? `${driftedCount} ${driftedCount === 1 ? "section shows" : "sections show"} tonal shift — review recommended`
+          : "Consistent scholarly voice across all sections",
+      barPct: aiConsistencyPct,
+      barColor:
+        aiPct < 20 && driftedCount === 0
+          ? "bg-[#10B981]"
+          : aiPct < 65
+          ? "bg-[#D97706]"
+          : "bg-[#7C3AED]",
+    },
+    {
+      id: "citations",
+      title: "Citations & DOIs",
+      pill: citTotal > 0 ? `${verifiedScholarly} / ${citTotal}` : "0 / 0",
+      pillClass: "bg-[#EFF6FF] text-[#1D4ED8]",
+      desc:
+        citTotal === 0
+          ? `No scholarly references found · ${report.detected_style}`
+          : citNeedAttn === 0
+          ? `All references verified · ${report.detected_style}`
+          : `${verifiedScholarly} of ${citTotal} verified · ${citNeedAttn} need attention`,
+      barPct: citPct,
+      barColor: citPct >= 90 ? "bg-[#2563EB]" : citPct >= 70 ? "bg-[#D97706]" : "bg-[#DC2626]",
+    },
+    {
+      id: "formatting",
+      title: "Manuscript Structure",
+      pill: layoutIssuesCount === 0 ? "Verified" : "Review",
+      pillClass:
+        layoutIssuesCount === 0
+          ? "bg-emerald-100 text-[#047857]"
+          : "bg-amber-100 text-[#B45309]",
+      desc:
+        layoutIssuesCount === 0
+          ? `${layoutPrefix} layout clean · 0 formatting errors`
+          : `${layoutIssuesCount} formatting ${layoutIssuesCount === 1 ? "item" : "items"} to fix`,
+      barPct: report.readiness_score ?? (layoutIssuesCount === 0 ? 100 : 70),
+      barColor: layoutIssuesCount === 0 ? "bg-[#10B981]" : "bg-[#D97706]",
+    },
+  ];
+
+  // Build "Needs Your Attention" items from real backend flags
+  type AttentionItem = {
+    key: string;
+    title: string;
+    tag: string;
+    targetSection: string;
+    view: "evidence" | "drift" | "citations";
+  };
+  const attentionItems: AttentionItem[] = [];
+  for (const m of report.plagiarism_matches) {
+    if (
+      !resolvedIds.has(m.id) &&
+      !excludedSources.has((m.source_doi || m.source_title).toLowerCase())
+    ) {
+      attentionItems.push({
+        key: `plag-${m.id}`,
+        title: m.section,
+        tag: "Matched span",
+        targetSection: m.section,
+        view: "evidence",
+      });
+    }
+  }
+  for (const s of driftedSectionsList) {
+    attentionItems.push({
+      key: `drift-${s.section}`,
+      title: s.section,
+      tag: "Voice shift",
+      targetSection: s.section,
+      view: "drift",
+    });
+  }
+  for (const c of report.citation_issues) {
+    if (c.issue_type === "ghost" || c.issue_type === "mismatch" || c.issue_type === "orphan_in_text") {
+      attentionItems.push({
+        key: `cit-${c.ref_id || c.citation_marker}-${c.section}`,
+        title: c.citation_marker || c.section,
+        tag: "Citation check",
+        targetSection: c.section || "References",
+        view: "citations",
+      });
+    }
+  }
+  const visibleAttention = showAllAttention ? attentionItems : attentionItems.slice(0, 4);
+
   return (
-    <div className="flex h-full flex-col rounded-xl border border-[#E5E5E0] bg-white">
+    <div className="flex h-full flex-col font-jakarta">
       {viewMode === "overview" ? (
-        <div className="flex flex-col">
-          <div className="border-b border-[#E5E5E0] px-4 py-3">
-            <h2 className="font-serif text-sm font-semibold text-[#0F172A]">
-              Inspection Summary
-            </h2>
-            <p className="mt-0.5 text-xs text-[#475569]">
-              Select a category to inspect details.
-            </p>
+        <div className="space-y-3">
+          {/* 1) Top Hero Verdict Card */}
+          <div
+            className="flex items-center gap-4 rounded-2xl p-5 text-white shadow-sm"
+            style={{ background: "linear-gradient(135deg, #0F172A 0%, #1D4ED8 100%)" }}
+          >
+            <div className="relative h-20 w-20 shrink-0">
+              <svg viewBox="0 0 80 80" className="h-20 w-20 -rotate-90">
+                <circle
+                  cx="40"
+                  cy="40"
+                  r={ringR}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.22)"
+                  strokeWidth="7"
+                />
+                <circle
+                  cx="40"
+                  cy="40"
+                  r={ringR}
+                  fill="none"
+                  stroke="#10B981"
+                  strokeWidth="7"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCirc}
+                  strokeDashoffset={ringOffset}
+                />
+              </svg>
+              <div className="absolute inset-0 flex items-center justify-center font-jmono text-[17px] font-bold tabular-nums text-white">
+                {computedOriginality !== null ? `${Math.round(computedOriginality)}%` : "—"}
+              </div>
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-[18px] font-extrabold tracking-tight text-white">
+                {heroTitle}
+              </h2>
+              <p className="mt-1 text-[13px] font-semibold leading-snug text-white">
+                {heroSummary}
+              </p>
+            </div>
           </div>
-          <div className="divide-y divide-[#E5E5E0]">
-            {overviewRows.map((row) => (
+
+          {/* 2) Four Elevated Clickable White Metric Cards */}
+          <div className="space-y-3">
+            {metricCards.map((card) => (
               <button
-                key={row.id}
+                key={card.id}
                 type="button"
-                onClick={() => setViewMode(row.id)}
-                className="flex w-full items-center justify-between px-4 py-4 text-left transition hover:bg-[#FAF9F6]"
+                onClick={() => setViewMode(card.id)}
+                className="w-full rounded-2xl border border-[#DCE3EE] bg-white p-4 text-left shadow-[0_1px_3px_rgba(9,13,22,0.04)] transition hover:border-[#2563EB]"
               >
-                <span className="text-sm font-medium text-[#0F172A]">{row.label}</span>
-                <span className="flex items-center gap-2">
-                  <span className={`font-mono text-sm font-semibold ${toneClass(row.tone)}`}>
-                    {row.value}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[14.5px] font-extrabold text-[#090D16]">
+                    {card.title}
                   </span>
-                  <ChevronRight className="h-4 w-4 text-[#94A3B8]" />
-                </span>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`rounded-lg px-2.5 py-0.5 font-jmono text-[12px] font-bold tabular-nums ${card.pillClass}`}
+                    >
+                      {card.pill}
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[#1E293B]" />
+                  </div>
+                </div>
+                <p className="mt-1.5 text-[13px] font-semibold text-[#1E293B]">
+                  {card.desc}
+                </p>
+                <div className="mt-3 h-[6px] w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+                  <div
+                    className={`h-full rounded-full ${card.barColor}`}
+                    style={{ width: `${Math.max(4, Math.min(100, card.barPct))}%` }}
+                  />
+                </div>
               </button>
             ))}
           </div>
+
+          {/* 3) Bottom Card: Needs Your Attention / Submission Ready */}
+          {attentionItems.length === 0 ? (
+            <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-[0_1px_3px_rgba(9,13,22,0.04)]">
+              <div className="flex items-center gap-2 text-[14px] font-extrabold text-[#047857]">
+                <CheckCircle2 className="h-4 w-4 text-[#10B981]" />
+                <span>Submission Ready</span>
+              </div>
+              <p className="mt-1 text-[13px] font-semibold text-[#1E293B]">
+                No action required across all {report.sections.length} sections.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-[#DCE3EE] bg-white p-4 shadow-[0_1px_3px_rgba(9,13,22,0.04)]">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[14px] font-extrabold text-[#090D16]">
+                  Needs Your Attention ({attentionItems.length})
+                </h3>
+                {attentionItems.length > 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllAttention((v) => !v)}
+                    className="text-[12px] font-bold text-[#2563EB] hover:underline"
+                  >
+                    {showAllAttention ? "Show less" : "View all"}
+                  </button>
+                )}
+              </div>
+              <div className="mt-3 divide-y divide-[#F1F5F9]">
+                {visibleAttention.map((item) => (
+                  <div
+                    key={item.key}
+                    className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-[13px] font-bold text-[#090D16]">
+                        {item.title}
+                      </div>
+                      <div className="text-[12px] font-semibold text-[#1E293B]">
+                        {item.tag}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onJumpToSection) {
+                          onJumpToSection(item.targetSection);
+                        } else {
+                          const el = document.getElementById(
+                            `sec-${item.targetSection.replace(/\s+/g, "-").toLowerCase()}`
+                          );
+                          el?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }
+                      }}
+                      className="shrink-0 text-[12.5px] font-bold text-[#2563EB] hover:underline"
+                    >
+                      Jump &rarr;
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       ) : (
-        <>
-          <div className="flex items-center justify-between border-b border-[#E5E5E0] px-4 py-2.5">
+        <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#DCE3EE] bg-white shadow-[0_1px_3px_rgba(9,13,22,0.05)]">
+          <div className="flex items-center justify-between border-b border-[#DCE3EE] px-4 py-3">
             <button
               type="button"
               onClick={() => setViewMode("overview")}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#475569] transition hover:text-[#0F172A]"
+              className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[#090D16] transition hover:text-[#2563EB]"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Overview
+              <ArrowLeft className="h-4 w-4" />
+              Back to Overview
             </button>
-            <span className="font-mono text-xs font-medium text-[#0F172A]">
+            <span className="font-jmono text-[12px] font-bold text-[#1E293B]">
               {viewTitle[viewMode]}
             </span>
           </div>
@@ -1045,7 +1321,7 @@ export default function EvidenceInspector({
           </div>
         )}
           </div>
-        </>
+        </div>
       )}
     </div>
   );

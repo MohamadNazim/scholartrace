@@ -1,13 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronDown, ShieldCheck } from "lucide-react";
+import React, { useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, ChevronDown } from "lucide-react";
 import type { AuditReport, ParsedSection, PlagiarismMatch } from "@/types/audit";
 
 interface ManuscriptViewerProps {
   report: AuditReport;
   maskingEnabled: boolean;
-  onToggleMasking?: () => void;
   selectedSpanId: string | null;
   onSelectSpan: (spanId: string) => void;
   resolvedIds: Set<string>;
@@ -57,13 +56,14 @@ function renderMaskedChips(text: string) {
 export default function ManuscriptViewer({
   report,
   maskingEnabled,
-  onToggleMasking,
   selectedSpanId,
   onSelectSpan,
   resolvedIds,
   excludedSources,
 }: ManuscriptViewerProps) {
   const [sectionsOpen, setSectionsOpen] = useState(false);
+  const [currentSectionIdx, setCurrentSectionIdx] = useState(0);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const driftSections = new Set(
     report.ai_stylometry.section_metrics
@@ -77,11 +77,32 @@ export default function ManuscriptViewer({
       .map((m) => m.section.toLowerCase())
   );
 
-  const scrollToSection = (secName: string) => {
+  const scrollToSection = (secName: string, idx?: number) => {
     const el = document.getElementById(`sec-${secName.replace(/\s+/g, "-").toLowerCase()}`);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+    if (typeof idx === "number") {
+      setCurrentSectionIdx(idx);
+    }
+  };
+
+  const handleScroll = () => {
+    const container = scrollContainerRef.current;
+    if (!container || report.sections.length === 0) return;
+    const containerTop = container.getBoundingClientRect().top;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    report.sections.forEach((sec, idx) => {
+      const el = document.getElementById(`sec-${sec.name.replace(/\s+/g, "-").toLowerCase()}`);
+      if (!el) return;
+      const dist = Math.abs(el.getBoundingClientRect().top - containerTop - 16);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = idx;
+      }
+    });
+    setCurrentSectionIdx(bestIdx);
   };
 
   const renderSectionBody = (sec: ParsedSection) => {
@@ -98,7 +119,7 @@ export default function ManuscriptViewer({
 
     if (secMatches.length === 0 && secAiSpans.length === 0) {
       return (
-        <p className="whitespace-pre-wrap text-sm leading-7 text-[#0F172A]">
+        <p className="whitespace-pre-wrap text-[15.5px] font-medium leading-7 text-[#111827]">
           {maskingEnabled ? renderMaskedChips(displaySource) : displaySource}
         </p>
       );
@@ -218,110 +239,83 @@ export default function ManuscriptViewer({
       );
     }
 
-    return <div className="whitespace-pre-wrap text-sm leading-7 text-[#0F172A]">{segments}</div>;
+    return <div className="whitespace-pre-wrap text-[15.5px] font-medium leading-7 text-[#111827]">{segments}</div>;
   };
 
+  const totalSections = report.sections.length;
+  const activeSec = report.sections[currentSectionIdx] || report.sections[0];
+  const styleBadgeText = [
+    report.detected_style,
+    report.two_column_detected ? "2-Col" : null,
+    report.ocr_applied ? "OCR" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <div className="flex h-full flex-col rounded-xl border border-[#E5E5E0] bg-white">
-      {/* Quiet Manuscript Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E5E0] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Collapsible Sections Dropdown */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setSectionsOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E5E0] bg-[#FAF9F6] px-2.5 py-1 text-xs font-medium text-[#0F172A] transition hover:bg-slate-100"
-            >
-              <span>Sections</span>
-              <span className="font-mono text-[11px] text-[#475569]">
-                ({report.sections.length})
-              </span>
-              <ChevronDown className="h-3.5 w-3.5 text-[#475569]" />
-            </button>
-            {sectionsOpen && (
-              <div className="absolute left-0 z-20 mt-1.5 max-h-72 w-72 overflow-y-auto rounded-xl border border-[#E5E5E0] bg-white p-1.5 shadow-sm">
-                {report.sections.map((sec, idx) => {
-                  const key = sec.name.toLowerCase();
-                  const hasDrift = driftSections.has(key);
-                  const hasPlag = plagSections.has(key);
-                  return (
-                    <button
-                      key={`${sec.name}-${idx}`}
-                      type="button"
-                      onClick={() => {
-                        scrollToSection(sec.name);
-                        setSectionsOpen(false);
-                      }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-[#0F172A] transition hover:bg-[#FAF9F6]"
-                    >
-                      <span className="truncate pr-2">{sec.name}</span>
-                      <span className="flex shrink-0 items-center gap-1">
-                        {hasPlag && (
-                          <span
-                            className="h-2 w-2 rounded-full bg-[#DC2626]"
-                            title="Similarity match"
-                          />
-                        )}
-                        {hasDrift && (
-                          <span
-                            className="h-2 w-2 rounded-full bg-[#7C3AED]"
-                            title="AI voice drift"
-                          />
-                        )}
-                        {!hasPlag && !hasDrift && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#CBD5E1]" />
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <span className="font-mono text-[11px] text-[#475569]">
-            Detected: <span className="font-medium text-[#0F172A]">{report.detected_style}</span>
-          </span>
-          {report.two_column_detected && (
-            <span className="font-mono text-[11px] text-[#2563EB]">2-Col</span>
-          )}
-          {report.ocr_applied && (
-            <span className="font-mono text-[11px] text-[#10B981]">OCR</span>
+    <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#DCE3EE] bg-white font-jakarta shadow-[0_1px_3px_rgba(9,13,22,0.05)]">
+      {/* Clean White Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE3EE] bg-white px-4 py-3">
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setSectionsOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-[13px] font-bold text-[#090D16] transition hover:bg-[#F8FAFC]"
+          >
+            <span>Sections ({totalSections})</span>
+            <ChevronDown className="h-4 w-4 text-[#090D16]" />
+          </button>
+          {sectionsOpen && (
+            <div className="absolute left-0 z-20 mt-1.5 max-h-72 w-72 overflow-y-auto rounded-xl border border-[#DCE3EE] bg-white p-1.5 shadow-md">
+              {report.sections.map((sec, idx) => {
+                const key = sec.name.toLowerCase();
+                const hasDrift = driftSections.has(key);
+                const hasPlag = plagSections.has(key);
+                return (
+                  <button
+                    key={`${sec.name}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      scrollToSection(sec.name, idx);
+                      setSectionsOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold text-[#090D16] transition hover:bg-[#F3F6FA]"
+                  >
+                    <span className="truncate pr-2">
+                      {idx + 1}. {sec.name}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {hasPlag && (
+                        <span
+                          className="h-2 w-2 rounded-full bg-[#DC2626]"
+                          title="Similarity match"
+                        />
+                      )}
+                      {hasDrift && (
+                        <span
+                          className="h-2 w-2 rounded-full bg-[#7C3AED]"
+                          title="AI voice drift"
+                        />
+                      )}
+                      {!hasPlag && !hasDrift && (
+                        <span className="h-2 w-2 rounded-full bg-[#10B981]" />
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#475569]">
-          <span className="hidden items-center gap-1 sm:inline-flex">
-            <span className="h-2 w-2 rounded-sm bg-[#DC2626]" /> Verbatim
-          </span>
-          <span className="hidden items-center gap-1 sm:inline-flex">
-            <span className="h-2 w-2 rounded-sm bg-[#D97706]" /> Paraphrase
-          </span>
-          <span className="hidden items-center gap-1 sm:inline-flex">
-            <span className="h-2 w-2 rounded-sm bg-[#7C3AED]" /> Drift
-          </span>
-          {onToggleMasking && (
-            <button
-              type="button"
-              onClick={onToggleMasking}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
-                maskingEnabled
-                  ? "border-[#2563EB]/30 bg-blue-50/70 text-[#2563EB]"
-                  : "border-[#E5E5E0] bg-white text-[#475569] hover:text-[#0F172A]"
-              }`}
-              title="Mask equations, tables, and quoted spans"
-            >
-              <ShieldCheck className="h-3 w-3" />
-              Safe-Mask {maskingEnabled ? "On" : "Off"}
-            </button>
-          )}
-        </div>
+        <span className="rounded-lg bg-[#EFF6FF] px-3 py-1 text-[12.5px] font-bold text-[#1D4ED8]">
+          {styleBadgeText}
+        </span>
       </div>
 
       {/* Scanned PDF Warning Banner */}
       {report.scanned_pdf_detected && (
-        <div className="mx-4 mt-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <div className="mx-4 mt-3 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] font-semibold text-[#090D16]">
           <AlertTriangle className="h-4 w-4 shrink-0 text-[#D97706]" />
           <span>
             Low extractable text (&lt;100 chars/page). This PDF appears scanned or image-only.
@@ -330,7 +324,11 @@ export default function ManuscriptViewer({
       )}
 
       {/* Scrollable Manuscript Body */}
-      <div className="max-h-[680px] flex-1 space-y-6 overflow-y-auto p-5">
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleScroll}
+        className="max-h-[680px] flex-1 space-y-5 overflow-y-auto p-5"
+      >
         {report.sections.map((sec, idx) => {
           const isDrifted = driftSections.has(sec.name.toLowerCase());
           const secMatches = report.plagiarism_matches.filter(
@@ -343,28 +341,28 @@ export default function ManuscriptViewer({
             <section
               key={`sec-card-${sec.name}-${idx}`}
               id={`sec-${sec.name.replace(/\s+/g, "-").toLowerCase()}`}
-              className={`rounded-lg border p-4 transition ${
+              className={`rounded-xl border p-5 transition ${
                 isDrifted
-                  ? "border-purple-200 bg-purple-50/30"
-                  : "border-slate-100 bg-[#F8FAFC]/50"
+                  ? "border-purple-200 bg-purple-50/40"
+                  : "border-[#DCE3EE] bg-white"
               }`}
             >
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F172A]">
-                  {sec.name}
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#F1F5F9] pb-2.5">
+                <h3 className="text-[13px] font-extrabold uppercase tracking-wider text-[#090D16]">
+                  SECTION {idx + 1} &middot; {sec.name}
                 </h3>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[11px] text-[#475569]">
-                    {sec.word_count} words
+                  <span className="rounded-md bg-[#F1F5F9] px-2.5 py-0.5 font-jmono text-[12px] font-semibold tabular-nums text-[#1E293B]">
+                    {sec.word_count.toLocaleString()} words
                   </span>
                   {isDrifted && (
-                    <span className="rounded bg-purple-100 px-2 py-0.5 text-[11px] font-semibold text-[#7C3AED]">
-                      AI Style Drift
+                    <span className="rounded-md bg-purple-100 px-2.5 py-0.5 text-[11.5px] font-bold text-[#6D28D9]">
+                      Voice Drift
                     </span>
                   )}
                   {allResolved && (
-                    <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-[#16A34A]">
-                      <CheckCircle2 className="h-3 w-3" /> Resolved
+                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2.5 py-0.5 text-[11.5px] font-bold text-[#047857]">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Resolved
                     </span>
                   )}
                 </div>
@@ -374,6 +372,13 @@ export default function ManuscriptViewer({
           );
         })}
       </div>
+
+      {/* Crisp Sticky Section Indicator */}
+      {activeSec && (
+        <div className="border-t border-[#DCE3EE] bg-[#F8FAFC] px-4 py-2.5 text-[12.5px] font-bold text-[#090D16]">
+          Section {currentSectionIdx + 1} of {totalSections} &middot; {activeSec.name}
+        </div>
+      )}
     </div>
   );
 }

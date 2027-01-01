@@ -12,6 +12,8 @@ const config: Config = {
         serif: ["var(--font-serif)", "Georgia", "serif"],
         sans: ["var(--font-sans)", "system-ui", "sans-serif"],
         mono: ["var(--font-mono)", "ui-monospace", "monospace"],
+        jakarta: ["var(--font-jakarta)", "var(--font-sans)", "system-ui", "sans-serif"],
+        jmono: ["var(--font-jetbrains)", "var(--font-mono)", "ui-monospace", "monospace"],
       },
       colors: {
         canvas: "#F8FAFC",
