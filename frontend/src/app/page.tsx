@@ -1,19 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import {
-  BookOpenCheck,
-  Check,
-  FileCheck2,
-  FileText,
-  FileUp,
-  Plus,
-  RotateCcw,
-  ShieldCheck,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { Check, FileText, FileUp, Plus, X } from "lucide-react";
 import {
   AuthentinBrand,
   AuthentinLoadingMark,
@@ -45,12 +33,47 @@ function progressToStageIndex(progress: number): number {
   return 0;
 }
 
-const TRUST_ITEMS = [
-  "100% Free Forever",
-  "2-Column & Scanned PDFs",
-  "APA 7th, IEEE & Harvard",
-  "ESL-Safe Voice Analysis",
-  "Private — Zero Storage",
+const SCHOLARSHIP_CARDS = [
+  {
+    id: undefined,
+    index: "01",
+    title: "2-Column & Scanned PDF Ready",
+    bullets: [
+      "2-column reading-order extraction",
+      "Automatic OCR fallback for scanned PDFs",
+      "Equation, table & diagram masking",
+    ],
+  },
+  {
+    id: undefined,
+    index: "02",
+    title: "Transparent Originality & Evidence",
+    bullets: [
+      "Body-prose word-ratio originality score",
+      "Verbatim & paraphrase span highlights",
+      "Instant PDF & JSON integrity reports",
+    ],
+  },
+  {
+    id: "standards",
+    index: "03",
+    title: "Universal Citation & DOI Audit",
+    bullets: [
+      "Auto-detects APA 7th, IEEE & Harvard",
+      "Verifies DOIs against scholarly records",
+      "Catches ghost citations & year mismatches",
+    ],
+  },
+  {
+    id: "privacy",
+    index: "04",
+    title: "ESL-Safe Voice & Zero Storage",
+    bullets: [
+      "Fair intra-paper voice consistency analysis",
+      "Built for non-native English researchers",
+      "Manuscripts are never stored or shared",
+    ],
+  },
 ];
 
 export default function HomePage() {
@@ -58,13 +81,9 @@ export default function HomePage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [rawText, setRawText] = useState("");
   const [scanLabel, setScanLabel] = useState("Manuscript.pdf");
+  const [isDragging, setIsDragging] = useState(false);
 
-  // Scan Settings panel state (all free, wired to safe defaults)
-  const [maskEquationsTables, setMaskEquationsTables] = useState(true);
-  const [excludeRefsQuotes, setExcludeRefsQuotes] = useState(true);
-  const [checkOriginality, setCheckOriginality] = useState(true);
-  const [checkCitations, setCheckCitations] = useState(true);
-  const [checkAiVoice, setCheckAiVoice] = useState(true);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobStatus, setJobStatus] = useState<JobStatusResponse | null>(null);
@@ -84,6 +103,7 @@ export default function HomePage() {
   const pendingResultRef = useRef<AuditReport | null>(null);
 
   // Screen 3 workspace interactive state
+  const [mobileResultTab, setMobileResultTab] = useState<"overview" | "manuscript">("overview");
   const [maskingEnabled, setMaskingEnabled] = useState(true);
   const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null);
   const [resolvedIds, setResolvedIds] = useState<Set<string>>(new Set());
@@ -156,6 +176,7 @@ export default function HomePage() {
         );
         setExcludedSources(autoExcluded);
         setSelectedSpanId(null);
+        setMobileResultTab("overview");
         setReport(completedResult);
         pendingResultRef.current = null;
       }
@@ -210,15 +231,20 @@ export default function HomePage() {
     };
   }, [jobId]);
 
-  const resetSettings = () => {
-    setMaskEquationsTables(true);
-    setExcludeRefsQuotes(true);
-    setCheckOriginality(true);
-    setCheckCitations(true);
-    setCheckAiVoice(true);
+  const handleFilePicked = (file: File | null) => {
+    if (!file) return;
+    const isPdf =
+      file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (!isPdf) {
+      setErrorMsg("Please select a valid PDF file (.pdf).");
+      return;
+    }
+    setSelectedFile(file);
+    setInputMode("pdf");
+    setErrorMsg(null);
   };
 
-  const startAudit = async (fileOverride?: File) => {
+  const startAudit = async () => {
     setErrorMsg(null);
     setReport(null);
     setJobStatus(null);
@@ -226,28 +252,27 @@ export default function HomePage() {
     setResolvedIds(new Set());
     setExcludedSources(new Set());
     setReplacedRefs({});
-    setMaskingEnabled(maskEquationsTables || excludeRefsQuotes);
+    setMaskingEnabled(true);
     setSelectedSpanId(null);
     setDisplayedStage(0);
     setStagePhase("active");
     setScanTransition("idle");
 
-    const fileToSend = fileOverride || selectedFile;
-    if (inputMode === "pdf" && !fileToSend) {
-      setErrorMsg("Please select a PDF file or try the sample paper.");
+    if (inputMode === "pdf" && !selectedFile) {
+      setErrorMsg("Please upload a PDF file to verify.");
       return;
     }
-    if (inputMode === "text" && !fileOverride && !rawText.trim()) {
+    if (inputMode === "text" && !rawText.trim()) {
       setErrorMsg("Please paste manuscript text to verify.");
       return;
     }
 
-    setScanLabel(fileToSend ? fileToSend.name : "Pasted manuscript");
+    setScanLabel(inputMode === "pdf" && selectedFile ? selectedFile.name : "Pasted manuscript");
     setIsSubmitting(true);
     try {
       const formData = new FormData();
-      if (fileToSend) {
-        formData.append("file", fileToSend);
+      if (inputMode === "pdf" && selectedFile) {
+        formData.append("file", selectedFile);
       } else {
         formData.append("raw_text", rawText);
       }
@@ -278,29 +303,6 @@ export default function HomePage() {
     }
   };
 
-  const handleLoadDemoPdf = async () => {
-    setErrorMsg(null);
-    setIsSubmitting(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/demo-pdf`);
-      if (!res.ok) {
-        setErrorMsg("Sample paper unavailable on server.");
-        setIsSubmitting(false);
-        return;
-      }
-      const blob = await res.blob();
-      const demoFile = new File([blob], "sample_ieee_manuscript.pdf", {
-        type: "application/pdf",
-      });
-      setInputMode("pdf");
-      setSelectedFile(demoFile);
-      await startAudit(demoFile);
-    } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : "Could not load sample paper.");
-      setIsSubmitting(false);
-    }
-  };
-
   const handleReset = () => {
     if (stageTimerRef.current) clearTimeout(stageTimerRef.current);
     pendingResultRef.current = null;
@@ -313,6 +315,13 @@ export default function HomePage() {
     setScanTransition("idle");
   };
 
+  const scrollToSection = (id: string) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
   // Failsafe: if report is present, NEVER stay on loader
   const isScanning =
     !report && (jobStatus?.status === "running" || scanTransition !== "idle");
@@ -321,20 +330,23 @@ export default function HomePage() {
     !isSubmitting && (inputMode === "pdf" ? Boolean(selectedFile) : pastedWordCount > 0);
 
   // =========================================================================
-  // SCREEN 3: Turnitin-Style Click-to-Inspect Results (Failsafe first check)
+  // SCREEN 3: Turnitin-Style Click-to-Inspect Results
   // =========================================================================
   if (report) {
     return (
       <div className="min-h-screen bg-[#FAF9F6] text-[#0F172A]">
-        <header className="h-14 border-b border-[#E5E5E0] bg-white">
-          <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
-            <div className="flex min-w-0 items-center gap-4">
+        <header className="h-16 border-b border-[#E5E5E0] bg-white">
+          <div className="mx-auto flex h-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
                 onClick={handleReset}
                 className="shrink-0 transition hover:opacity-90"
               >
-                <AuthentinBrand />
+                <AuthentinBrand
+                  markClassName="h-7 w-7 sm:h-[34px] sm:w-[34px]"
+                  wordmarkClassName="text-[19px] sm:text-[26px] font-bold leading-tight"
+                />
               </button>
               <span className="hidden h-4 w-px bg-[#E5E5E0] sm:inline-block" />
               <span className="hidden truncate font-mono text-xs font-medium text-[#334155] md:inline">
@@ -346,30 +358,69 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleReset}
-                className="no-print inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition hover:bg-[#FAF9F6]"
+                className="no-print inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] transition hover:bg-[#FAF9F6]"
               >
                 <Plus className="h-3.5 w-3.5 text-[#334155]" />
-                New Scan
+                <span className="hidden sm:inline">New Scan</span>
               </button>
               <ExportReport report={report} />
             </div>
           </div>
         </header>
 
-        <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
+        <main className="mx-auto max-w-5xl px-4 py-5 sm:px-6">
+          {/* Mobile Segmented Switcher (< 1024px) */}
+          <div className="sticky top-0 z-10 bg-[#FAF9F6]/95 pb-3 pt-1 backdrop-blur lg:hidden">
+            <div className="grid grid-cols-2 rounded-xl border border-[#CBD5E1] bg-white p-1">
+              <button
+                type="button"
+                onClick={() => setMobileResultTab("overview")}
+                className={`rounded-lg py-2 text-xs font-bold transition ${
+                  mobileResultTab === "overview"
+                    ? "bg-[#0F172A] text-white"
+                    : "text-[#334155] hover:text-[#0F172A]"
+                }`}
+              >
+                Audit Overview
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileResultTab("manuscript")}
+                className={`rounded-lg py-2 text-xs font-bold transition ${
+                  mobileResultTab === "manuscript"
+                    ? "bg-[#0F172A] text-white"
+                    : "text-[#334155] hover:text-[#0F172A]"
+                }`}
+              >
+                Manuscript
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <div className="authentin-results-enter lg:col-span-8">
+            <div
+              className={`authentin-results-enter lg:col-span-8 ${
+                mobileResultTab === "manuscript" ? "block" : "hidden lg:block"
+              }`}
+            >
               <ManuscriptViewer
                 report={report}
                 maskingEnabled={maskingEnabled}
                 onToggleMasking={() => setMaskingEnabled((v) => !v)}
                 selectedSpanId={selectedSpanId}
-                onSelectSpan={(id) => setSelectedSpanId(id)}
+                onSelectSpan={(id) => {
+                  setSelectedSpanId(id);
+                  setMobileResultTab("overview");
+                }}
                 resolvedIds={resolvedIds}
                 excludedSources={excludedSources}
               />
             </div>
-            <div className="authentin-results-enter-delayed lg:col-span-4">
+            <div
+              className={`authentin-results-enter-delayed lg:col-span-4 ${
+                mobileResultTab === "overview" ? "block" : "hidden lg:block"
+              }`}
+            >
               <EvidenceInspector
                 report={report}
                 selectedSpanId={selectedSpanId}
@@ -418,9 +469,12 @@ export default function HomePage() {
 
     return (
       <div className="flex min-h-screen flex-col bg-white text-[#0F172A]">
-        <header className="h-14 border-b border-[#E5E5E0] bg-white">
-          <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-4 sm:px-6">
-            <AuthentinBrand />
+        <header className="h-16 border-b border-[#E5E5E0] bg-white">
+          <div className="mx-auto flex h-full max-w-5xl items-center justify-between px-4 sm:px-6">
+            <AuthentinBrand
+              markClassName="h-8 w-8 sm:h-[34px] sm:w-[34px]"
+              wordmarkClassName="text-[22px] sm:text-[26px] font-bold leading-tight"
+            />
             <button
               type="button"
               onClick={handleReset}
@@ -441,10 +495,10 @@ export default function HomePage() {
           <div className="flex w-full max-w-md flex-col items-center text-center">
             <AuthentinLoadingMark className="h-16 w-16" />
 
-            <h1 className="mt-7 font-serif text-3xl font-bold tracking-[-0.02em] text-[#0F172A]">
+            <h1 className="mt-7 font-serif text-2xl font-bold tracking-[-0.02em] text-[#0F172A] sm:text-3xl">
               Verifying your manuscript
             </h1>
-            <p className="mt-2 font-sans text-[16px] font-medium text-[#334155]">
+            <p className="mt-2 font-sans text-[15px] font-medium text-[#334155] sm:text-[16px]">
               Better things take time. Please wait.
             </p>
 
@@ -491,25 +545,25 @@ export default function HomePage() {
   }
 
   // =========================================================================
-  // SCREEN 1: DupliChecker-Inspired Academic Workspace + Command Intro
+  // SCREEN 1: Streamlined Editorial Academic Workspace + Command Intro
   // =========================================================================
   return (
     <div className="relative min-h-screen bg-[#FAF9F6] text-[#0F172A]">
       {introPhase !== "hidden" && (
         <div
-          className={`fixed inset-0 z-50 flex items-center justify-center bg-white px-6 transition-all duration-[400ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-white px-6 text-center transition-all duration-[400ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
             introPhase === "fading"
               ? "pointer-events-none -translate-y-3 opacity-0"
               : "translate-y-0 opacity-100"
           }`}
           aria-hidden="true"
         >
-          <div className="authentin-intro-command flex max-w-[65vw] flex-col items-center text-center">
-            <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
-              <AuthentinMark className="h-20 w-20 sm:h-24 sm:w-24 md:h-28 md:w-28" />
-              <AuthentinWordmark className="text-6xl font-bold tracking-[-0.03em] sm:text-7xl md:text-8xl" />
+          <div className="authentin-intro-command flex max-w-full flex-col items-center text-center md:max-w-[65vw]">
+            <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-6">
+              <AuthentinMark className="h-16 w-16 sm:h-24 sm:w-24 md:h-28 md:w-28" />
+              <AuthentinWordmark className="text-4xl font-bold tracking-[-0.03em] sm:text-6xl md:text-8xl" />
             </div>
-            <p className="mt-5 font-sans text-lg font-semibold tracking-[-0.01em] text-[#334155] md:text-2xl">
+            <p className="mt-4 font-sans text-base font-semibold tracking-[-0.01em] text-[#334155] sm:mt-5 sm:text-xl md:text-2xl">
               Originality, Proven. Citations, Verified.
             </p>
           </div>
@@ -521,38 +575,38 @@ export default function HomePage() {
           homeRevealed ? "opacity-100" : "opacity-0"
         }`}
       >
-        {/* Top Navigation Bar */}
-        <header className="h-14 border-b border-[#E5E5E0] bg-white">
-          <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
-            <AuthentinBrand />
+        {/* Top Navigation Bar (Centered max-w-5xl so logo sits left near-mid) */}
+        <header className="h-16 border-b border-[#E5E5E0] bg-white">
+          <div className="mx-auto flex h-full max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
+            <AuthentinBrand
+              markClassName="h-8 w-8 sm:h-[34px] sm:w-[34px]"
+              wordmarkClassName="text-[22px] sm:text-[26px] font-bold leading-tight"
+            />
             <nav
-              aria-label="Scholarly tools"
-              className="hidden items-center gap-6 md:flex"
+              aria-label="Product sections"
+              className="hidden items-center gap-7 md:flex"
             >
-              <Link
-                href="/apa-7-citation-checker"
+              <button
+                type="button"
+                onClick={() => scrollToSection("how-it-works")}
                 className="text-[14px] font-semibold text-[#1E293B] transition-colors hover:text-[#2563EB]"
               >
-                APA 7th Checker
-              </Link>
-              <Link
-                href="/ieee-paper-plagiarism-checker"
+                How It Works
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection("standards")}
                 className="text-[14px] font-semibold text-[#1E293B] transition-colors hover:text-[#2563EB]"
               >
-                IEEE Checker
-              </Link>
-              <Link
-                href="/free-pdf-plagiarism-checker"
+                Standards
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection("privacy")}
                 className="text-[14px] font-semibold text-[#1E293B] transition-colors hover:text-[#2563EB]"
               >
-                PDF Originality
-              </Link>
-              <Link
-                href="/esl-safe-ai-detector"
-                className="text-[14px] font-semibold text-[#1E293B] transition-colors hover:text-[#2563EB]"
-              >
-                ESL-Safe AI Check
-              </Link>
+                Privacy
+              </button>
             </nav>
           </div>
         </header>
@@ -560,37 +614,44 @@ export default function HomePage() {
         <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
           {/* Hero Header */}
           <div className="text-center">
-            <h1 className="font-serif text-4xl font-bold tracking-[-0.025em] text-[#0F172A] md:text-5xl">
+            <h1 className="font-serif text-3xl font-bold leading-tight tracking-[-0.025em] text-[#0F172A] sm:text-4xl md:text-5xl">
               Research Paper Integrity Checker
             </h1>
-            <p className="mx-auto mt-3 max-w-2xl text-[16px] font-medium text-[#334155]">
+            <p className="mx-auto mt-3 max-w-2xl text-[15px] font-medium text-[#334155] sm:text-[16px]">
               Verify originality, citations, and consistent academic voice before peer review.
             </p>
           </div>
 
-          {/* Structured Full-Width Workspace Card */}
-          <div className="mx-auto mt-8 max-w-5xl overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white shadow-sm">
-            {/* Top Trust Strip */}
-            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3">
-              {TRUST_ITEMS.map((item) => (
-                <span
-                  key={item}
-                  className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[#0F172A]"
-                >
-                  <Check className="h-4 w-4 text-[#10B981]" strokeWidth={2.5} />
-                  <span>{item}</span>
-                </span>
-              ))}
+          {/* Dedicated hidden file input */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,application/pdf"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0] || null;
+              handleFilePicked(f);
+              e.target.value = "";
+            }}
+          />
+
+          {/* Focused Single-Protocol Workspace Card */}
+          <div className="mx-auto mt-8 max-w-3xl overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white shadow-sm">
+            {/* Understated Institutional Standard Bar */}
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 text-center text-[13px] font-semibold text-[#334155]">
+              <span>Standardized Peer-Review Audit</span>
+              <span className="text-[#94A3B8]">&middot;</span>
+              <span>Verified Scholarly Citations</span>
+              <span className="text-[#94A3B8]">&middot;</span>
+              <span>Zero Manuscript Retention</span>
             </div>
 
-            {/* Two-Column Split Inside Card */}
-            <div className="grid grid-cols-1 lg:grid-cols-12">
-              {/* Left Column (~68%): Direct Input & Upload Zone */}
-              <div className="flex flex-col justify-between p-6 lg:col-span-8">
-                {inputMode === "pdf" ? (
-                  selectedFile ? (
-                    <div className="flex min-h-[250px] flex-col items-center justify-center rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] p-6 text-center">
-                      <div className="inline-flex max-w-full items-center gap-3 rounded-xl border border-[#CBD5E1] bg-white px-4 py-3 shadow-sm">
+            <div className="p-5 sm:p-7">
+              {inputMode === "pdf" ? (
+                selectedFile ? (
+                  <div className="flex min-h-[220px] flex-col items-center justify-center rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] p-5 text-center">
+                    <div className="flex w-full max-w-md flex-col items-center justify-between gap-3 rounded-xl border border-[#CBD5E1] bg-white px-4 py-3.5 shadow-sm sm:flex-row">
+                      <div className="flex min-w-0 items-center gap-3">
                         <FileText className="h-5 w-5 shrink-0 text-[#2563EB]" />
                         <div className="min-w-0 text-left">
                           <div className="truncate text-[14px] font-bold text-[#0F172A]">
@@ -600,290 +661,173 @@ export default function HomePage() {
                             {(selectedFile.size / 1024).toFixed(0)} KB &middot; Ready for audit
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedFile(null);
-                            setErrorMsg(null);
-                          }}
-                          className="ml-2 inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] px-2.5 py-1 text-xs font-semibold text-[#334155] transition hover:bg-slate-100 hover:text-[#0F172A]"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          Remove
-                        </button>
                       </div>
-                    </div>
-                  ) : (
-                    <label className="flex min-h-[250px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#CBD5E1] bg-[#FAF9F6]/60 px-6 py-10 text-center transition-colors hover:border-[#2563EB]">
-                      <FileUp className="h-8 w-8 text-[#2563EB]" strokeWidth={1.8} />
-                      <span className="mt-3 text-[16px] font-bold text-[#0F172A]">
-                        Drop your research paper PDF here
-                      </span>
-                      <span className="mt-1 text-[14px] font-medium text-[#334155]">
-                        Supports 2-column IEEE, APA 7th, Harvard &amp; scanned PDFs
-                      </span>
-                      <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#2563EB] bg-white px-4 py-2 text-[13.5px] font-bold text-[#2563EB] transition hover:bg-blue-50">
-                          <FileUp className="h-4 w-4" />
-                          Upload PDF
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            setInputMode("text");
-                            setErrorMsg(null);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-[13.5px] font-bold text-[#0F172A] transition hover:bg-slate-50"
-                        >
-                          <FileText className="h-4 w-4 text-[#334155]" />
-                          Paste Text
-                        </button>
-                      </div>
-                      <input
-                        type="file"
-                        accept=".pdf,application/pdf"
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0] || null;
-                          setSelectedFile(f);
-                          setErrorMsg(null);
-                        }}
-                      />
-                    </label>
-                  )
-                ) : (
-                  <div>
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="text-[14px] font-bold text-[#0F172A]">
-                        Paste Manuscript Text
-                      </span>
                       <button
                         type="button"
                         onClick={() => {
-                          setInputMode("pdf");
+                          setSelectedFile(null);
                           setErrorMsg(null);
                         }}
-                        className="text-[13px] font-semibold text-[#2563EB] hover:underline"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#CBD5E1] px-2.5 py-1 text-xs font-semibold text-[#334155] transition hover:bg-slate-100 hover:text-[#0F172A]"
                       >
-                        Switch to Upload PDF
+                        <X className="h-3.5 w-3.5" />
+                        Remove
                       </button>
                     </div>
-                    <textarea
-                      rows={9}
-                      value={rawText}
-                      onChange={(e) => setRawText(e.target.value)}
-                      placeholder="Paste your manuscript prose and references here (at least 50 words)..."
-                      className="w-full rounded-xl border border-[#CBD5E1] bg-[#FAF9F6]/40 p-3.5 text-[14.5px] leading-relaxed text-[#0F172A] placeholder:text-[#64748B] focus:border-[#2563EB] focus:bg-white focus:outline-none"
-                    />
-                    <div className="mt-2 flex items-center justify-between font-mono text-xs font-medium text-[#334155]">
-                      <span>{pastedWordCount} words</span>
-                      {pastedWordCount > 0 && pastedWordCount < 50 && (
-                        <span className="text-[#D97706]">
-                          Add {50 - pastedWordCount} more words for full analysis
-                        </span>
-                      )}
-                    </div>
                   </div>
-                )}
-
-                {errorMsg && (
-                  <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] font-semibold text-[#DC2626]">
-                    {errorMsg}
-                  </div>
-                )}
-
-                <div className="mt-5 flex flex-col gap-3 border-t border-[#E2E8F0] pt-4 sm:flex-row sm:items-center sm:justify-between">
-                  <button
-                    type="button"
-                    onClick={handleLoadDemoPdf}
-                    disabled={isSubmitting}
-                    className="text-left text-[13.5px] font-semibold text-[#334155] transition hover:text-[#2563EB] disabled:opacity-50"
-                  >
-                    Try sample paper &rarr;
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => startAudit()}
-                    disabled={!canSubmit}
-                    className={`inline-flex items-center justify-center rounded-xl px-7 py-3 text-[15px] font-bold shadow-sm transition-all ${
-                      canSubmit
-                        ? "bg-[#2563EB] text-white hover:bg-[#1D4ED8]"
-                        : "cursor-not-allowed bg-[#E2E8F0] text-[#64748B]"
+                ) : (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => fileInputRef.current?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        fileInputRef.current?.click();
+                      }
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragging(true);
+                    }}
+                    onDragLeave={() => setIsDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                      const dropped = e.dataTransfer.files?.[0] || null;
+                      handleFilePicked(dropped);
+                    }}
+                    className={`flex min-h-[220px] cursor-pointer flex-col items-center justify-center rounded-xl border px-5 py-10 text-center transition-colors ${
+                      isDragging
+                        ? "border-[#2563EB] bg-blue-50/40"
+                        : "border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#2563EB]"
                     }`}
                   >
-                    {isSubmitting ? "Starting..." : "Verify Manuscript \u2192"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Right Column (~32%): Scan Settings */}
-              <aside className="flex flex-col justify-between border-t border-[#E2E8F0] bg-[#F8FAFC] p-6 lg:col-span-4 lg:border-l lg:border-t-0">
+                    <FileUp className="h-8 w-8 text-[#2563EB]" strokeWidth={1.8} />
+                    <span className="mt-3 text-[16px] font-bold text-[#0F172A]">
+                      Drop your research paper PDF here
+                    </span>
+                    <span className="mt-1 text-[14px] font-medium text-[#334155]">
+                      Supports 2-column IEEE, APA 7th, Harvard &amp; scanned PDFs
+                    </span>
+                    <div className="mt-5 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          fileInputRef.current?.click();
+                        }}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#2563EB] bg-white px-4 py-2.5 text-[13.5px] font-bold text-[#2563EB] transition hover:bg-blue-50 sm:w-auto"
+                      >
+                        <FileUp className="h-4 w-4" />
+                        Upload PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setInputMode("text");
+                          setErrorMsg(null);
+                        }}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2.5 text-[13.5px] font-bold text-[#0F172A] transition hover:bg-slate-50 sm:w-auto"
+                      >
+                        <FileText className="h-4 w-4 text-[#334155]" />
+                        Paste Text
+                      </button>
+                    </div>
+                  </div>
+                )
+              ) : (
                 <div>
-                  <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
-                    <h2 className="text-[15px] font-bold text-[#0F172A]">Scan Settings</h2>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[14px] font-bold text-[#0F172A]">
+                      Paste Manuscript Text
+                    </span>
                     <button
                       type="button"
-                      onClick={resetSettings}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#334155] transition hover:text-[#2563EB]"
+                      onClick={() => {
+                        setInputMode("pdf");
+                        setErrorMsg(null);
+                      }}
+                      className="text-[13px] font-semibold text-[#2563EB] hover:underline"
                     >
-                      <RotateCcw className="h-3 w-3" />
-                      Reset
+                      Back to PDF Upload
                     </button>
                   </div>
-
-                  <div className="mt-4 space-y-4">
-                    <div>
-                      <div className="text-xs font-bold uppercase tracking-wider text-[#334155]">
-                        Manuscript Masking
-                      </div>
-                      <div className="mt-2 space-y-2">
-                        <label className="flex cursor-pointer items-center justify-between text-[13.5px] font-semibold text-[#0F172A]">
-                          <span>Mask Equations &amp; Tables</span>
-                          <input
-                            type="checkbox"
-                            checked={maskEquationsTables}
-                            onChange={(e) => setMaskEquationsTables(e.target.checked)}
-                            className="h-4 w-4 accent-[#2563EB]"
-                          />
-                        </label>
-                        <label className="flex cursor-pointer items-center justify-between text-[13.5px] font-semibold text-[#0F172A]">
-                          <span>Exclude References &amp; Quotes</span>
-                          <input
-                            type="checkbox"
-                            checked={excludeRefsQuotes}
-                            onChange={(e) => setExcludeRefsQuotes(e.target.checked)}
-                            className="h-4 w-4 accent-[#2563EB]"
-                          />
-                        </label>
-                      </div>
-                    </div>
-
-                    <div className="border-t border-[#E2E8F0] pt-4">
-                      <div className="text-xs font-bold uppercase tracking-wider text-[#334155]">
-                        Integrity Checks
-                      </div>
-                      <div className="mt-2 space-y-2">
-                        <label className="flex cursor-pointer items-center justify-between text-[13.5px] font-semibold text-[#0F172A]">
-                          <span>Originality &amp; Paraphrase</span>
-                          <input
-                            type="checkbox"
-                            checked={checkOriginality}
-                            onChange={(e) => setCheckOriginality(e.target.checked)}
-                            className="h-4 w-4 accent-[#2563EB]"
-                          />
-                        </label>
-                        <label className="flex cursor-pointer items-center justify-between text-[13.5px] font-semibold text-[#0F172A]">
-                          <span>Citation &amp; DOI Audit</span>
-                          <input
-                            type="checkbox"
-                            checked={checkCitations}
-                            onChange={(e) => setCheckCitations(e.target.checked)}
-                            className="h-4 w-4 accent-[#2563EB]"
-                          />
-                        </label>
-                        <label className="flex cursor-pointer items-center justify-between text-[13.5px] font-semibold text-[#0F172A]">
-                          <span>ESL-Safe AI Voice Drift</span>
-                          <input
-                            type="checkbox"
-                            checked={checkAiVoice}
-                            onChange={(e) => setCheckAiVoice(e.target.checked)}
-                            className="h-4 w-4 accent-[#2563EB]"
-                          />
-                        </label>
-                      </div>
-                    </div>
-
-                    <div className="border-t border-[#E2E8F0] pt-4">
-                      <div className="text-xs font-bold uppercase tracking-wider text-[#334155]">
-                        Citation Style
-                      </div>
-                      <div className="mt-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-[13px] font-semibold text-[#0F172A]">
-                        Auto-Detect (APA / IEEE / Harvard)
-                      </div>
-                    </div>
+                  <textarea
+                    rows={9}
+                    value={rawText}
+                    onChange={(e) => setRawText(e.target.value)}
+                    placeholder="Paste your manuscript prose and references here (at least 50 words)..."
+                    className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] p-3.5 text-[14.5px] leading-relaxed text-[#0F172A] placeholder:text-[#64748B] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                  />
+                  <div className="mt-2 flex items-center justify-between font-mono text-xs font-medium text-[#334155]">
+                    <span>{pastedWordCount} words</span>
+                    {pastedWordCount > 0 && pastedWordCount < 50 && (
+                      <span className="text-[#D97706]">
+                        Add {50 - pastedWordCount} more words for full analysis
+                      </span>
+                    )}
                   </div>
                 </div>
-              </aside>
+              )}
+
+              {errorMsg && (
+                <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] font-semibold text-[#DC2626]">
+                  {errorMsg}
+                </div>
+              )}
+
+              <div className="mt-5 flex justify-end border-t border-[#E2E8F0] pt-4">
+                <button
+                  type="button"
+                  onClick={startAudit}
+                  disabled={!canSubmit}
+                  className={`inline-flex w-full items-center justify-center rounded-xl px-7 py-3 text-[15px] font-semibold transition-all sm:w-auto ${
+                    canSubmit
+                      ? "bg-[#0F172A] text-white hover:bg-[#1E293B]"
+                      : "cursor-not-allowed bg-[#E2E8F0] text-[#64748B]"
+                  }`}
+                >
+                  {isSubmitting ? "Starting..." : "Verify Manuscript \u2192"}
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Below-the-Fold 2x2 Feature Grid */}
-          <section className="mt-14">
-            <h2 className="text-center font-serif text-3xl font-bold tracking-[-0.02em] text-[#0F172A]">
+          {/* Editorial 2x2 Feature Grid */}
+          <section id="how-it-works" className="mt-14 scroll-mt-8">
+            <h2 className="text-center font-serif text-2xl font-bold tracking-[-0.02em] text-[#0F172A] sm:text-3xl">
               Built for Serious Scholarship
             </h2>
             <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2">
-              {[
-                {
-                  icon: FileCheck2,
-                  title: "2-Column & Scanned PDF Ready",
-                  bullets: [
-                    "2-column reading-order extraction",
-                    "Automatic OCR fallback for scanned PDFs",
-                    "Equation, table & diagram masking",
-                  ],
-                },
-                {
-                  icon: Sparkles,
-                  title: "Transparent Originality & Evidence",
-                  bullets: [
-                    "Body-prose word-ratio originality score",
-                    "Verbatim & paraphrase span highlights",
-                    "Instant PDF & JSON integrity reports",
-                  ],
-                },
-                {
-                  icon: BookOpenCheck,
-                  title: "Universal Citation & DOI Audit",
-                  bullets: [
-                    "Auto-detects APA 7th, IEEE & Harvard",
-                    "Verifies DOIs against scholarly records",
-                    "Catches ghost citations & year mismatches",
-                  ],
-                },
-                {
-                  icon: ShieldCheck,
-                  title: "ESL-Safe Voice & Zero Storage",
-                  bullets: [
-                    "Fair intra-paper voice consistency analysis",
-                    "Built for non-native English researchers",
-                    "Manuscripts are never stored or shared",
-                  ],
-                },
-              ].map((card) => {
-                const Icon = card.icon;
-                return (
-                  <div
-                    key={card.title}
-                    className="rounded-2xl border border-[#CBD5E1] bg-white p-6"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[#2563EB]">
-                        <Icon className="h-5 w-5" />
-                      </div>
-                      <h3 className="text-[18px] font-bold text-[#0F172A]">
-                        {card.title}
-                      </h3>
-                    </div>
-                    <ul className="mt-4 space-y-2">
-                      {card.bullets.map((b) => (
-                        <li
-                          key={b}
-                          className="flex items-start gap-2 text-[14.5px] font-medium text-[#334155]"
-                        >
-                          <Check
-                            className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]"
-                            strokeWidth={2.5}
-                          />
-                          <span>{b}</span>
-                        </li>
-                      ))}
-                    </ul>
+              {SCHOLARSHIP_CARDS.map((card) => (
+                <div
+                  key={card.index}
+                  id={card.id}
+                  className="scroll-mt-8 rounded-xl border border-[#E2E8F0] border-t-2 border-t-[#0F172A] bg-white p-6"
+                >
+                  <div className="font-mono text-[13px] font-semibold text-[#2563EB]">
+                    {card.index}
                   </div>
-                );
-              })}
+                  <h3 className="mt-1.5 text-[18px] font-bold text-[#0F172A]">
+                    {card.title}
+                  </h3>
+                  <ul className="mt-3.5 space-y-2">
+                    {card.bullets.map((b) => (
+                      <li
+                        key={b}
+                        className="flex items-start gap-2.5 text-[14.5px] font-medium text-[#334155]"
+                      >
+                        <span className="font-mono text-[#64748B]" aria-hidden="true">
+                          &mdash;
+                        </span>
+                        <span>{b}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
             </div>
           </section>
         </main>

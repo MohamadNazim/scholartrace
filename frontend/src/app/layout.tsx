@@ -80,14 +80,14 @@ export default function RootLayout({
       lang="en"
       className={`${ibmPlexSerif.variable} ${ibmPlexSans.variable} ${ibmPlexMono.variable}`}
     >
-      <body className="flex min-h-screen flex-col bg-[#FAF9F6] font-sans text-[#0F172A] antialiased">
+      <body className="flex min-h-screen flex-col overflow-x-hidden bg-[#FAF9F6] font-sans text-[#0F172A] antialiased">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareAppJsonLd) }}
         />
         <div className="flex-1">{children}</div>
         <footer className="no-print border-t border-[#E5E5E0] bg-white">
-          <div className="mx-auto flex max-w-[1440px] flex-col items-start justify-between gap-3 px-4 py-5 text-[13px] font-medium text-[#334155] sm:flex-row sm:items-center sm:px-6">
+          <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-4 px-4 py-6 text-center text-[13px] font-medium text-[#334155] sm:flex-row sm:items-center sm:px-6 sm:text-left">
             <div>
               <span className="font-serif font-semibold text-[#0F172A]">
                 Authentin
