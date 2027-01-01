@@ -460,7 +460,7 @@ async def _fetch_fulltext_sentences_async(
     if not oa_candidates:
         return out_map
 
-    headers = {"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}
+    headers = {"User-Agent": f"Authentin/1.0 (mailto:{OPENALEX_MAILTO})"}
     async with httpx.AsyncClient(timeout=4.5, headers=headers, follow_redirects=True) as client:
         for doc_idx, doc in oa_candidates:
             arxiv_id = doc.get("arxiv_id")
@@ -519,7 +519,7 @@ async def _multi_source_retrieve_async(
     if uncached_items:
         sem = asyncio.Semaphore(6)
         arxiv_sem = asyncio.Semaphore(3)
-        headers = {"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}
+        headers = {"User-Agent": f"Authentin/1.0 (mailto:{OPENALEX_MAILTO})"}
         async with httpx.AsyncClient(timeout=httpx.Timeout(connect=3.5, read=4.5, write=4.0, pool=4.0), headers=headers) as client:
             async def _run_one(idx: int, q: str) -> None:
                 nonlocal completed, any_network_failure, primary_scholarly_hits

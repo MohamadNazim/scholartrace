@@ -1,5 +1,5 @@
 ---
-title: ScholarTrace API
+title: Authentin API
 emoji: 🔍
 colorFrom: blue
 colorTo: indigo
@@ -8,6 +8,6 @@ app_port: 7860
 pinned: false
 ---
 
-# ScholarTrace Integrity API
+# Authentin Integrity API
 
 FastAPI backend for research paper originality, stylometry, citation verification, and layout readiness auditing.

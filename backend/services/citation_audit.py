@@ -784,7 +784,7 @@ async def _run_tier2_batch_async(
 ) -> Dict[str, Optional[Dict[str, Any]]]:
     sem = asyncio.Semaphore(8)
     results: Dict[str, Optional[Dict[str, Any]]] = {}
-    headers = {"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}
+    headers = {"User-Agent": f"Authentin/1.0 (mailto:{OPENALEX_MAILTO})"}
     async with httpx.AsyncClient(timeout=3.5, headers=headers) as client:
         async def _one(item: Dict[str, Any]) -> None:
             rid = item["ref_id"]
@@ -951,7 +951,7 @@ def _batch_lookup_dois(
             results[d] = None
         return results
 
-    with httpx.Client(timeout=10.0, headers={"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}) as client:
+    with httpx.Client(timeout=10.0, headers={"User-Agent": f"Authentin/1.0 (mailto:{OPENALEX_MAILTO})"}) as client:
         for i in range(0, len(uncached), 25):
             batch = uncached[i : i + 25]
             filter_val = "|".join(f"https://doi.org/{d}" for d in batch)
@@ -997,7 +997,7 @@ def _batch_lookup_dois(
 
                 def _lookup_one_doi(d: str) -> Tuple[str, Optional[Dict[str, Any]], bool]:
                     try:
-                        with httpx.Client(timeout=4.0, headers={"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}) as c_one:
+                        with httpx.Client(timeout=4.0, headers={"User-Agent": f"Authentin/1.0 (mailto:{OPENALEX_MAILTO})"}) as c_one:
                             oa_single = c_one.get(
                                 f"https://api.openalex.org/works/https://doi.org/{d}",
                                 params=_openalex_params({}),
@@ -1077,7 +1077,7 @@ def _batch_verify_arxiv_ids(
     if not uncached_ids or not use_network:
         return results
 
-    with httpx.Client(timeout=10.0, headers={"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"}) as client:
+    with httpx.Client(timeout=10.0, headers={"User-Agent": f"Authentin/1.0 (mailto:{OPENALEX_MAILTO})"}) as client:
         for i in range(0, len(uncached_ids), 40):
             batch = uncached_ids[i : i + 40]
             try:
@@ -1162,7 +1162,7 @@ def _batch_check_openalex_references(
 
     with httpx.Client(
         timeout=15.0,
-        headers={"User-Agent": f"ScholarTrace/1.0 (mailto:{OPENALEX_MAILTO})"},
+        headers={"User-Agent": f"Authentin/1.0 (mailto:{OPENALEX_MAILTO})"},
     ) as client:
         for i in range(0, len(uncached), 100):
             batch = uncached[i : i + 100]

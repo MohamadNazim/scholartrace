@@ -20,7 +20,7 @@ export default function ExportReport({ report }: ExportReportProps) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `scholartrace-audit-${report.job_id.slice(0, 8)}.json`;
+    a.download = `authentin-audit-${report.job_id.slice(0, 8)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -44,7 +44,7 @@ export default function ExportReport({ report }: ExportReportProps) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `scholartrace-report-${report.job_id.slice(0, 8)}.pdf`;
+      a.download = `Authentin_Integrity_Report_${report.job_id.slice(0, 8)}.pdf`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {

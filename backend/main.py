@@ -43,7 +43,7 @@ _ENV_PATH = Path(__file__).resolve().parent / ".env"
 if _ENV_PATH.exists():
     load_dotenv(_ENV_PATH)
 
-app = FastAPI(title="ScholarTrace Integrity API", version="1.0.0")
+app = FastAPI(title="Authentin API", version="1.0.0")
 
 _ALLOWED_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 _FRONTEND_URL = (os.getenv("FRONTEND_URL") or "").strip().rstrip("/")
@@ -63,7 +63,7 @@ JOBS: Dict[str, JobStatusResponse] = {}
 DEMO_PDF_PATH = Path(__file__).resolve().parent.parent / "sample_papers" / "test_2col_ieee.pdf"
 
 
-logger = logging.getLogger("scholartrace")
+logger = logging.getLogger("authentin")
 
 ANALYSIS_SEMAPHORE = asyncio.Semaphore(2)
 CPU_ML_LOCK = asyncio.Lock()

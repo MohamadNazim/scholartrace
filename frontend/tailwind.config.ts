@@ -9,15 +9,18 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["var(--font-inter)", "system-ui", "sans-serif"],
-        mono: ["var(--font-jetbrains-mono)", "ui-monospace", "monospace"],
+        serif: ["var(--font-serif)", "Georgia", "serif"],
+        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
+        mono: ["var(--font-mono)", "ui-monospace", "monospace"],
       },
       colors: {
         canvas: "#F8FAFC",
         surface: "#FFFFFF",
         ink: "#0F172A",
         muted: "#475569",
-        accent: "#1D4ED8",
+        accent: "#2563EB",
+        accentDark: "#1D4ED8",
+        emeraldBrand: "#10B981",
         danger: "#DC2626",
         warning: "#D97706",
         ai: "#7C3AED",

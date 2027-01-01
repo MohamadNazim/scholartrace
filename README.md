@@ -1,6 +1,6 @@
-# ScholarTrace
+# Authentin
 
-ScholarTrace is a full-stack research paper integrity, ESL-safe AI style-drift, and universal citation auditing application built with **FastAPI** and **Next.js (App Router)**.
+Authentin is a full-stack research paper integrity, ESL-safe AI style-drift, and universal citation auditing application built with **FastAPI** and **Next.js (App Router)**.
 
 ## Core Capabilities
 

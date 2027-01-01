@@ -7,10 +7,10 @@ import {
   FileText,
   Play,
   RotateCcw,
-  Shield,
   Sparkles,
   Loader2,
 } from "lucide-react";
+import { AuthentinBrand } from "@/components/AuthentinLogo";
 import KpiStrip from "@/components/KpiStrip";
 import ManuscriptViewer from "@/components/ManuscriptViewer";
 import EvidenceInspector from "@/components/EvidenceInspector";
@@ -188,19 +188,7 @@ export default function HomePage() {
       {/* Top Navbar */}
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-3 sm:flex-nowrap sm:px-6 sm:py-3.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#1D4ED8] text-white">
-              <Shield className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-base font-bold tracking-tight text-[#0F172A]">
-                ScholarTrace
-              </h1>
-              <p className="truncate text-[11px] text-[#475569]">
-                Research Paper Integrity &amp; Citation Auditor
-              </p>
-            </div>
-          </div>
+          <AuthentinBrand subtitle="Research Paper Integrity & Citation Auditor" />
 
           {report && (
             <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
@@ -226,7 +214,7 @@ export default function HomePage() {
         {!report && !isScanning && (
           <div className="mx-auto max-w-3xl space-y-6 py-6">
             <div className="text-center">
-              <h2 className="text-2xl font-bold tracking-tight text-[#0F172A]">
+              <h2 className="font-serif text-2xl font-semibold tracking-tight text-[#0F172A] sm:text-3xl">
                 Audit Manuscript Integrity Before Submission
               </h2>
               <p className="mt-2 text-sm text-[#475569]">
