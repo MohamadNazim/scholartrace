@@ -4,13 +4,12 @@ import React, { useEffect, useRef, useState } from "react";
 import { Check, FileText, FileUp, Plus, X } from "lucide-react";
 import {
   AuthentinBrand,
-  AuthentinLoadingMark,
   AuthentinMark,
   AuthentinWordmark,
 } from "@/components/AuthentinLogo";
 import ManuscriptViewer from "@/components/ManuscriptViewer";
 import EvidenceInspector from "@/components/EvidenceInspector";
-import ExportReport from "@/components/ExportReport";
+import ExportReport, { downloadVerifiedPdfReport } from "@/components/ExportReport";
 import type {
   AuditReport,
   JobStatusResponse,
@@ -20,10 +19,10 @@ import type {
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 const EPHEMERAL_STAGES = [
-  "Reading manuscript layout",
+  "Reading manuscript structure",
   "Checking originality",
-  "Verifying citations",
-  "Checking writing voice",
+  "Verifying scholarly references",
+  "Analyzing writing consistency",
 ];
 
 function progressToStageIndex(progress: number): number {
@@ -51,7 +50,7 @@ const SCHOLARSHIP_CARDS = [
     bullets: [
       "Body-prose word-ratio originality score",
       "Verbatim & paraphrase span highlights",
-      "Instant PDF & JSON integrity reports",
+      "Instant 6-part PDF integrity certificate",
     ],
   },
   {
@@ -91,9 +90,9 @@ export default function HomePage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // First-visit command-scale brand intro (1.4s once per session)
-  const [introPhase, setIntroPhase] = useState<"hidden" | "showing" | "fading">("hidden");
-  const [homeRevealed, setHomeRevealed] = useState(true);
+  // Initialized VISIBLE ("showing") on SSR & first client frame to eliminate initial blink
+  const [introPhase, setIntroPhase] = useState<"showing" | "fading" | "hidden">("showing");
+  const [homeRevealed, setHomeRevealed] = useState(false);
 
   // Ephemeral stage transition & ref-safe scan-complete -> results transition
   const [displayedStage, setDisplayedStage] = useState(0);
@@ -104,7 +103,8 @@ export default function HomePage() {
 
   // Screen 3 workspace interactive state
   const [mobileResultTab, setMobileResultTab] = useState<"overview" | "manuscript">("overview");
-  const [maskingEnabled, setMaskingEnabled] = useState(true);
+  const [activeSectionIdx, setActiveSectionIdx] = useState(0);
+  const [maskingEnabled] = useState(true);
   const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null);
   const [resolvedIds, setResolvedIds] = useState<Set<string>>(new Set());
   const [excludedSources, setExcludedSources] = useState<Set<string>>(new Set());
@@ -112,24 +112,28 @@ export default function HomePage() {
 
   useEffect(() => {
     try {
-      if (typeof window !== "undefined" && !sessionStorage.getItem("authentin_intro_seen")) {
+      if (typeof window !== "undefined") {
+        if (sessionStorage.getItem("authentin_intro_seen")) {
+          setIntroPhase("hidden");
+          setHomeRevealed(true);
+          return;
+        }
         sessionStorage.setItem("authentin_intro_seen", "1");
-        setIntroPhase("showing");
-        setHomeRevealed(false);
         const tFade = setTimeout(() => {
           setIntroPhase("fading");
           setHomeRevealed(true);
-        }, 3000);
+        }, 3800);
         const tDone = setTimeout(() => {
           setIntroPhase("hidden");
-        }, 3400);
+        }, 4250);
         return () => {
           clearTimeout(tFade);
           clearTimeout(tDone);
         };
       }
     } catch {
-      // Ignore storage access errors
+      setIntroPhase("hidden");
+      setHomeRevealed(true);
     }
   }, []);
 
@@ -176,6 +180,7 @@ export default function HomePage() {
         );
         setExcludedSources(autoExcluded);
         setSelectedSpanId(null);
+        setActiveSectionIdx(0);
         setMobileResultTab("overview");
         setReport(completedResult);
         pendingResultRef.current = null;
@@ -252,7 +257,6 @@ export default function HomePage() {
     setResolvedIds(new Set());
     setExcludedSources(new Set());
     setReplacedRefs({});
-    setMaskingEnabled(true);
     setSelectedSpanId(null);
     setDisplayedStage(0);
     setStagePhase("active");
@@ -293,7 +297,7 @@ export default function HomePage() {
         job_id: data.job_id,
         status: "running",
         progress: 8,
-        stage: "Reading manuscript layout",
+        stage: "Reading manuscript structure",
         result: null,
       });
     } catch (e: unknown) {
@@ -322,6 +326,23 @@ export default function HomePage() {
     }
   };
 
+  const jumpToReportSection = (sectionName: string) => {
+    if (!report) return;
+    const idx = report.sections.findIndex(
+      (s) => s.name.toLowerCase() === sectionName.toLowerCase()
+    );
+    if (idx >= 0) {
+      setActiveSectionIdx(idx);
+    }
+    setMobileResultTab("manuscript");
+    setTimeout(() => {
+      const el = document.getElementById(
+        `sec-${sectionName.replace(/\s+/g, "-").toLowerCase()}`
+      );
+      el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  };
+
   // Failsafe: if report is present, NEVER stay on loader
   const isScanning =
     !report && (jobStatus?.status === "running" || scanTransition !== "idle");
@@ -330,13 +351,25 @@ export default function HomePage() {
     !isSubmitting && (inputMode === "pdf" ? Boolean(selectedFile) : pastedWordCount > 0);
 
   // =========================================================================
-  // SCREEN 3: Turnitin-Style Click-to-Inspect Results
+  // SCREEN 3: Seamless 3-Pane PC Studio & Edge-to-Edge Mobile Results Studio
   // =========================================================================
   if (report) {
+    const driftedSet = new Set(
+      report.ai_stylometry.section_metrics
+        .filter((s) => s.flagged_drift)
+        .map((s) => s.section.toLowerCase())
+    );
+    const plagSet = new Set(
+      report.plagiarism_matches
+        .filter((m) => !excludedSources.has((m.source_doi || m.source_title).toLowerCase()))
+        .map((m) => m.section.toLowerCase())
+    );
+
     return (
-      <div className="min-h-screen bg-[#F3F6FA] font-jakarta text-[#090D16]">
-        <header className="h-16 border-b border-[#DCE3EE] bg-white">
-          <div className="mx-auto flex h-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+      <div className="flex min-h-screen flex-col bg-[#F5F7FA] font-jakarta text-[#0B1120] lg:h-screen lg:overflow-hidden">
+        {/* Top Studio Header */}
+        <header className="sticky top-0 z-30 h-16 w-full shrink-0 border-b border-[#E5E7EB] bg-white px-4 sm:px-6">
+          <div className="flex h-full w-full items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
@@ -345,148 +378,195 @@ export default function HomePage() {
               >
                 <AuthentinBrand
                   markClassName="h-8 w-8 sm:h-[38px] sm:w-[38px]"
-                  wordmarkClassName="text-[21px] sm:text-[29px] font-bold leading-tight"
+                  wordmarkClassName="text-[22px] sm:text-[29px] font-bold leading-tight"
                 />
               </button>
-              <span className="hidden h-4 w-px bg-[#DCE3EE] sm:inline-block" />
-              <span className="hidden truncate font-jmono text-xs font-bold text-[#090D16] md:inline">
-                {report.filename} &middot; {report.total_words.toLocaleString()} words
+              <span className="hidden h-5 w-px bg-[#E5E7EB] md:inline-block" />
+              <span className="hidden truncate text-[13.5px] font-bold text-[#0B1120] md:inline">
+                {report.filename} &middot; {report.total_words.toLocaleString()} words &middot;{" "}
+                {report.detected_style}
               </span>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleReset}
-                className="no-print inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#090D16] transition hover:bg-[#F3F6FA]"
+                className="no-print inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-bold text-[#0B1120] transition hover:bg-[#F8FAFC]"
               >
-                <Plus className="h-3.5 w-3.5 text-[#090D16]" />
-                <span className="hidden sm:inline">New Scan</span>
+                <Plus className="h-3.5 w-3.5" />
+                <span>New Scan</span>
               </button>
-              <ExportReport report={report} />
+              <div className="hidden sm:block">
+                <ExportReport report={report} />
+              </div>
             </div>
           </div>
         </header>
 
-        <main className="mx-auto max-w-5xl px-4 py-5 sm:px-6">
-          {/* Mobile Segmented Switcher (< 1024px) */}
-          <div className="sticky top-0 z-10 bg-[#F3F6FA] pb-3 pt-1 lg:hidden">
-            <div className="grid grid-cols-2 rounded-xl border border-[#DCE3EE] bg-white p-1">
-              <button
-                type="button"
-                onClick={() => setMobileResultTab("overview")}
-                className={`rounded-lg py-2 text-xs font-bold transition ${
-                  mobileResultTab === "overview"
-                    ? "bg-[#090D16] text-white"
-                    : "text-[#1E293B] hover:text-[#090D16]"
-                }`}
-              >
-                Audit Overview
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileResultTab("manuscript")}
-                className={`rounded-lg py-2 text-xs font-bold transition ${
-                  mobileResultTab === "manuscript"
-                    ? "bg-[#090D16] text-white"
-                    : "text-[#1E293B] hover:text-[#090D16]"
-                }`}
-              >
-                Manuscript
-              </button>
-            </div>
+        {/* Mobile (< 1024px) Two-Tab Bar */}
+        <div className="sticky top-16 z-20 border-b border-[#E5E7EB] bg-white px-4 lg:hidden">
+          <div className="grid grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setMobileResultTab("overview")}
+              className={`border-b-2 py-3 text-[13px] font-bold transition ${
+                mobileResultTab === "overview"
+                  ? "border-[#2563EB] text-[#2563EB]"
+                  : "border-transparent text-[#334155]"
+              }`}
+            >
+              Audit Summary
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileResultTab("manuscript")}
+              className={`border-b-2 py-3 text-[13px] font-bold transition ${
+                mobileResultTab === "manuscript"
+                  ? "border-[#2563EB] text-[#2563EB]"
+                  : "border-transparent text-[#334155]"
+              }`}
+            >
+              Read Paper ({report.sections.length})
+            </button>
           </div>
+        </div>
 
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <div
-              className={`authentin-results-enter lg:col-span-8 ${
-                mobileResultTab === "manuscript" ? "block" : "hidden lg:block"
-              }`}
-            >
-              <ManuscriptViewer
-                report={report}
-                maskingEnabled={maskingEnabled}
-                selectedSpanId={selectedSpanId}
-                onSelectSpan={(id) => {
-                  setSelectedSpanId(id);
-                  setMobileResultTab("overview");
-                }}
-                resolvedIds={resolvedIds}
-                excludedSources={excludedSources}
-              />
+        {/* Edge-to-Edge 3-Pane Desktop / Stacked Mobile Studio */}
+        <div className="authentin-results-enter flex flex-1 flex-col lg:h-[calc(100vh-4rem)] lg:flex-row lg:overflow-hidden">
+          {/* Pane 1 — Left Docked Outline (Desktop) */}
+          <aside className="hidden shrink-0 flex-col border-r border-[#E5E7EB] bg-[#FAFAFB] lg:flex lg:w-[230px] lg:overflow-y-auto">
+            <div className="border-b border-[#E5E7EB] px-4 py-3.5 text-[11.5px] font-extrabold uppercase tracking-wider text-[#0B1120]">
+              MANUSCRIPT ({report.sections.length})
             </div>
-            <div
-              className={`authentin-results-enter-delayed lg:col-span-4 ${
-                mobileResultTab === "overview" ? "block" : "hidden lg:block"
-              }`}
-            >
-              <EvidenceInspector
-                report={report}
-                selectedSpanId={selectedSpanId}
-                onSelectSpan={(id) => setSelectedSpanId(id)}
-                resolvedIds={resolvedIds}
-                onMarkFixed={(id) =>
-                  setResolvedIds((prev) => {
-                    const next = new Set(prev);
-                    next.add(id);
-                    return next;
-                  })
-                }
-                excludedSources={excludedSources}
-                onToggleExcludeSource={(sourceKey) =>
-                  setExcludedSources((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(sourceKey)) {
-                      next.delete(sourceKey);
-                    } else {
-                      next.add(sourceKey);
-                    }
-                    return next;
-                  })
-                }
-                replacedRefs={replacedRefs}
-                onReplaceGhost={(refId, sug) =>
-                  setReplacedRefs((prev) => ({ ...prev, [refId]: sug }))
-                }
-                onJumpToSection={(sectionName) => {
-                  setMobileResultTab("manuscript");
-                  setTimeout(() => {
-                    const el = document.getElementById(
-                      `sec-${sectionName.replace(/\s+/g, "-").toLowerCase()}`
-                    );
-                    el?.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }, 60);
-                }}
-              />
-            </div>
+            <nav className="flex-1 space-y-0.5 py-2">
+              {report.sections.map((sec, idx) => {
+                const isActive = idx === activeSectionIdx;
+                const needsReview =
+                  driftedSet.has(sec.name.toLowerCase()) ||
+                  plagSet.has(sec.name.toLowerCase());
+                return (
+                  <button
+                    key={`outline-${sec.name}-${idx}`}
+                    type="button"
+                    onClick={() => jumpToReportSection(sec.name)}
+                    className={`flex w-full items-center justify-between gap-2 border-l-[3px] px-3.5 py-2.5 text-left text-[12.5px] transition ${
+                      isActive
+                        ? "border-l-[#2563EB] bg-[#EFF6FF] font-bold text-[#1D4ED8]"
+                        : "border-l-transparent font-semibold text-[#1E293B] hover:bg-[#F1F5F9]"
+                    }`}
+                  >
+                    <span className="truncate">{sec.name}</span>
+                    {needsReview && (
+                      <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-[#B45309]">
+                        Review
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+
+          {/* Pane 2 — Center Manuscript Canvas */}
+          <section
+            className={`flex-1 bg-white lg:block lg:overflow-hidden ${
+              mobileResultTab === "manuscript" ? "block" : "hidden lg:block"
+            }`}
+          >
+            <ManuscriptViewer
+              report={report}
+              maskingEnabled={maskingEnabled}
+              selectedSpanId={selectedSpanId}
+              onSelectSpan={(id) => {
+                setSelectedSpanId(id);
+                setMobileResultTab("overview");
+              }}
+              resolvedIds={resolvedIds}
+              excludedSources={excludedSources}
+              activeSectionIdx={activeSectionIdx}
+              onSectionChange={setActiveSectionIdx}
+            />
+          </section>
+
+          {/* Pane 3 — Right Docked Audit Inspector */}
+          <aside
+            className={`shrink-0 border-l border-[#E5E7EB] bg-[#F8FAFC] lg:flex lg:w-[390px] lg:flex-col lg:overflow-y-auto ${
+              mobileResultTab === "overview" ? "block" : "hidden lg:flex"
+            }`}
+          >
+            <EvidenceInspector
+              report={report}
+              selectedSpanId={selectedSpanId}
+              onSelectSpan={(id) => setSelectedSpanId(id)}
+              resolvedIds={resolvedIds}
+              onMarkFixed={(id) =>
+                setResolvedIds((prev) => {
+                  const next = new Set(prev);
+                  next.add(id);
+                  return next;
+                })
+              }
+              excludedSources={excludedSources}
+              onToggleExcludeSource={(sourceKey) =>
+                setExcludedSources((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(sourceKey)) {
+                    next.delete(sourceKey);
+                  } else {
+                    next.add(sourceKey);
+                  }
+                  return next;
+                })
+              }
+              replacedRefs={replacedRefs}
+              onReplaceGhost={(refId, sug) =>
+                setReplacedRefs((prev) => ({ ...prev, [refId]: sug }))
+              }
+              onJumpToSection={jumpToReportSection}
+            />
+          </aside>
+        </div>
+
+        {/* Mobile Sticky Bottom Frosted PDF CTA */}
+        <div className="sticky bottom-0 z-20 border-t border-[#E5E7EB] bg-white/95 px-4 py-3 backdrop-blur lg:hidden">
+          <div className="mb-2 text-center text-[12px] font-semibold text-[#334155]">
+            Ready for journal &amp; supervisor submission
           </div>
-        </main>
+          <button
+            type="button"
+            onClick={() => downloadVerifiedPdfReport(report)}
+            className="w-full rounded-xl bg-[#2563EB] px-4 py-3 text-[13.5px] font-bold text-white shadow-sm transition hover:bg-[#1D4ED8]"
+          >
+            Export Verified PDF Certificate &rarr;
+          </button>
+        </div>
       </div>
     );
   }
 
   // =========================================================================
-  // SCREEN 2: Ultra-Minimalist Live Scan (Pure White Canvas)
+  // SCREEN 2: 2027 Sculpted 3D Ceramic Live Scan Stage
   // =========================================================================
   if (isScanning) {
     const pct =
       scanTransition !== "idle"
         ? 100
-        : Math.max(4, Math.min(96, jobStatus?.progress ?? 8));
+        : Math.max(12, Math.min(94, jobStatus?.progress ?? 14));
     const isCompletePhase = scanTransition !== "idle";
 
     return (
-      <div className="flex min-h-screen flex-col bg-white text-[#0F172A]">
-        <header className="h-16 border-b border-[#E5E5E0] bg-white">
-          <div className="mx-auto flex h-full max-w-5xl items-center justify-between px-4 sm:px-6">
+      <div className="flex min-h-screen flex-col bg-[#F5F7FA] font-jakarta text-[#0B1120]">
+        <header className="h-16 border-b border-[#E5E7EB] bg-white px-4 sm:px-6">
+          <div className="mx-auto flex h-full max-w-5xl items-center justify-between">
             <AuthentinBrand
               markClassName="h-8 w-8 sm:h-[38px] sm:w-[38px]"
-              wordmarkClassName="text-[21px] sm:text-[29px] font-bold leading-tight"
+              wordmarkClassName="text-[22px] sm:text-[29px] font-bold leading-tight"
             />
             <button
               type="button"
               onClick={handleReset}
-              className="text-xs font-semibold text-[#334155] transition hover:text-[#0F172A]"
+              className="text-xs font-bold text-[#334155] transition hover:text-[#0B1120]"
             >
               Cancel
             </button>
@@ -494,57 +574,71 @@ export default function HomePage() {
         </header>
 
         <main
-          className={`flex flex-1 flex-col items-center justify-center px-6 py-16 transition-all duration-250 ease-in ${
+          className={`flex flex-1 flex-col items-center justify-center px-4 py-12 transition-all duration-250 ease-in ${
             scanTransition === "exiting"
               ? "-translate-y-2 opacity-0"
               : "translate-y-0 opacity-100"
           }`}
         >
-          <div className="flex w-full max-w-md flex-col items-center text-center">
-            <AuthentinLoadingMark className="h-16 w-16" />
-
-            <h1 className="mt-7 font-serif text-2xl font-bold tracking-[-0.02em] text-[#0F172A] sm:text-3xl">
-              Verifying your manuscript
-            </h1>
-            <p className="mt-2 font-sans text-[15px] font-medium text-[#334155] sm:text-[16px]">
-              Better things take time. Please wait.
-            </p>
-
-            {/* Razor-thin 2px flat hairline progress bar */}
-            <div className="mt-8 h-[2px] w-full overflow-hidden bg-[#E5E7EB]">
+          {/* Outer Sculpted Recessed 3D Tray */}
+          <div className="w-full max-w-[520px] rounded-[24px] bg-[#E9EEF5] p-3 shadow-[inset_0_2px_8px_rgba(15,23,42,0.10)]">
+            {/* Elevated Matte-White 3D Ceramic Plate */}
+            <div className="relative overflow-hidden rounded-[18px] border border-white/90 border-b-[4px] border-b-[#CBD5E1] bg-white p-8 text-center shadow-[0_14px_30px_-10px_rgba(15,23,42,0.14)]">
+              {/* Top Inlaid Animated Light-Slit Channel */}
               <div
-                className={`h-full transition-all duration-300 ease-out ${
-                  isCompletePhase ? "bg-[#10B981]" : "bg-[#2563EB]"
-                }`}
-                style={{ width: `${pct}%` }}
+                className="authentin-light-sweep absolute left-0 right-0 top-0 h-[3px] w-full rounded-full"
+                aria-hidden="true"
               />
-            </div>
 
-            <p className="mt-3 max-w-full truncate font-mono text-xs font-medium text-[#334155]">
-              {scanLabel}
-            </p>
+              {/* Centered Smoked-Obsidian 3D Medallion */}
+              <div className="authentin-halo-pulse mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#0B1120]">
+                <AuthentinMark className="h-9 w-9 shrink-0" />
+              </div>
 
-            {/* Single ephemeral stage transition line */}
-            <div className="mt-6 flex h-6 items-center justify-center">
-              {isCompletePhase ? (
-                <span className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#10B981]">
-                  <span>Verification complete</span>
-                  <Check className="h-4 w-4" strokeWidth={2.5} />
-                </span>
-              ) : (
-                <span
-                  className={`inline-flex items-center gap-1.5 text-[14px] font-medium text-[#334155] transition-all duration-200 ${
-                    stagePhase === "fading"
-                      ? "-translate-y-1 opacity-0"
-                      : "translate-y-0 opacity-100"
+              <h1 className="mt-6 text-2xl font-extrabold tracking-tight text-[#0B1120]">
+                Verifying your manuscript
+              </h1>
+              <p className="mt-1.5 text-sm font-semibold text-[#334155]">
+                Better things take time. Please wait.
+              </p>
+
+              {/* Recessed 3D Light-Groove Progress Bar (No Fake Percentages) */}
+              <div className="mt-7 h-2 w-full overflow-hidden rounded-full bg-[#E9EEF5] p-[1px] shadow-[inset_0_1px_3px_rgba(15,23,42,0.14)]">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ease-out ${
+                    isCompletePhase ? "bg-[#10B981]" : "authentin-light-sweep"
                   }`}
-                >
-                  <span>{EPHEMERAL_STAGES[displayedStage]}</span>
-                  {stagePhase === "checked" && (
-                    <Check className="h-4 w-4 text-[#10B981]" strokeWidth={2.5} />
-                  )}
-                </span>
-              )}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+
+              {/* Crisp Sculpted Filename Chip */}
+              <div className="mt-4 inline-flex max-w-full items-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-1 text-[12.5px] font-bold text-[#0B1120]">
+                <span className="truncate">{scanLabel}</span>
+              </div>
+
+              {/* Single Ephemeral Active Stage Line */}
+              <div className="mt-5 flex h-6 items-center justify-center">
+                {isCompletePhase ? (
+                  <span className="inline-flex items-center gap-1.5 text-[13.5px] font-bold text-[#047857]">
+                    <span>Verification complete</span>
+                    <Check className="h-4 w-4 text-[#10B981]" strokeWidth={2.75} />
+                  </span>
+                ) : (
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[#1E293B] transition-all duration-200 ${
+                      stagePhase === "fading"
+                        ? "-translate-y-1 opacity-0"
+                        : "translate-y-0 opacity-100"
+                    }`}
+                  >
+                    <span>{EPHEMERAL_STAGES[displayedStage]}</span>
+                    {stagePhase === "checked" && (
+                      <Check className="h-4 w-4 text-[#10B981]" strokeWidth={2.75} />
+                    )}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         </main>
@@ -559,16 +653,16 @@ export default function HomePage() {
     <div className="relative min-h-screen bg-[#FAF9F6] text-[#0F172A]">
       {introPhase !== "hidden" && (
         <div
-          className={`fixed inset-0 z-50 flex items-center justify-center bg-white px-6 text-center transition-all duration-[400ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`fixed inset-0 z-[100] flex items-center justify-center bg-white px-6 text-center transition-all duration-[450ms] ease-out ${
             introPhase === "fading"
-              ? "pointer-events-none -translate-y-3 opacity-0"
-              : "translate-y-0 opacity-100"
+              ? "pointer-events-none scale-[1.02] opacity-0"
+              : "scale-100 opacity-100"
           }`}
           aria-hidden="true"
         >
           <div className="authentin-intro-command flex max-w-full flex-col items-center text-center md:max-w-[65vw]">
             <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-6">
-              <AuthentinMark className="h-16 w-16 sm:h-24 sm:w-24 md:h-28 md:w-28" />
+              <AuthentinMark className="h-16 w-16 shrink-0 sm:h-24 sm:w-24 md:h-28 md:w-28" />
               <AuthentinWordmark className="text-4xl font-bold tracking-[-0.03em] sm:text-6xl md:text-8xl" />
             </div>
             <p className="mt-4 font-sans text-base font-semibold tracking-[-0.01em] text-[#334155] sm:mt-5 sm:text-xl md:text-2xl">
@@ -579,16 +673,15 @@ export default function HomePage() {
       )}
 
       <div
-        className={`transition-opacity duration-[400ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`transition-opacity duration-[450ms] ease-out ${
           homeRevealed ? "opacity-100" : "opacity-0"
         }`}
       >
-        {/* Top Navigation Bar (Centered max-w-5xl so logo sits left near-mid) */}
         <header className="h-16 border-b border-[#E5E5E0] bg-white">
           <div className="mx-auto flex h-full max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
             <AuthentinBrand
               markClassName="h-8 w-8 sm:h-[38px] sm:w-[38px]"
-              wordmarkClassName="text-[21px] sm:text-[29px] font-bold leading-tight"
+              wordmarkClassName="text-[22px] sm:text-[29px] font-bold leading-tight"
             />
             <nav
               aria-label="Product sections"
@@ -620,7 +713,6 @@ export default function HomePage() {
         </header>
 
         <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
-          {/* Hero Header */}
           <div className="text-center">
             <h1 className="font-serif text-3xl font-bold leading-tight tracking-[-0.025em] text-[#0F172A] sm:text-4xl md:text-5xl">
               Research Paper Integrity Checker
@@ -630,7 +722,6 @@ export default function HomePage() {
             </p>
           </div>
 
-          {/* Dedicated hidden file input */}
           <input
             ref={fileInputRef}
             type="file"
@@ -643,9 +734,7 @@ export default function HomePage() {
             }}
           />
 
-          {/* Focused Single-Protocol Workspace Card */}
           <div className="mx-auto mt-8 max-w-3xl overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white shadow-sm">
-            {/* Understated Institutional Standard Bar */}
             <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 text-center text-[13px] font-semibold text-[#334155]">
               <span>Standardized Peer-Review Audit</span>
               <span className="text-[#94A3B8]">&middot;</span>
@@ -665,7 +754,7 @@ export default function HomePage() {
                           <div className="truncate text-[14px] font-bold text-[#0F172A]">
                             {selectedFile.name}
                           </div>
-                          <div className="font-mono text-xs font-medium text-[#334155]">
+                          <div className="text-xs font-semibold text-[#334155]">
                             {(selectedFile.size / 1024).toFixed(0)} KB &middot; Ready for audit
                           </div>
                         </div>
@@ -769,7 +858,7 @@ export default function HomePage() {
                     placeholder="Paste your manuscript prose and references here (at least 50 words)..."
                     className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] p-3.5 text-[14.5px] leading-relaxed text-[#0F172A] placeholder:text-[#64748B] focus:border-[#2563EB] focus:bg-white focus:outline-none"
                   />
-                  <div className="mt-2 flex items-center justify-between font-mono text-xs font-medium text-[#334155]">
+                  <div className="mt-2 flex items-center justify-between text-xs font-semibold text-[#334155]">
                     <span>{pastedWordCount} words</span>
                     {pastedWordCount > 0 && pastedWordCount < 50 && (
                       <span className="text-[#D97706]">
@@ -803,7 +892,6 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Editorial 2x2 Feature Grid */}
           <section id="how-it-works" className="mt-14 scroll-mt-8">
             <h2 className="text-center font-serif text-2xl font-bold tracking-[-0.02em] text-[#0F172A] sm:text-3xl">
               Built for Serious Scholarship
@@ -815,7 +903,7 @@ export default function HomePage() {
                   id={card.id}
                   className="scroll-mt-8 rounded-xl border border-[#E2E8F0] border-t-2 border-t-[#0F172A] bg-white p-6"
                 >
-                  <div className="font-mono text-[13px] font-semibold text-[#2563EB]">
+                  <div className="font-sans text-[13px] font-bold text-[#2563EB]">
                     {card.index}
                   </div>
                   <h3 className="mt-1.5 text-[18px] font-bold text-[#0F172A]">
@@ -827,7 +915,7 @@ export default function HomePage() {
                         key={b}
                         className="flex items-start gap-2.5 text-[14.5px] font-medium text-[#334155]"
                       >
-                        <span className="font-mono text-[#64748B]" aria-hidden="true">
+                        <span className="text-[#334155]" aria-hidden="true">
                           &mdash;
                         </span>
                         <span>{b}</span>
