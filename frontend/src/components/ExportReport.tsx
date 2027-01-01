@@ -1,89 +1,34 @@
 "use client";
 
-import React, { useState } from "react";
-import { ArrowDown, Loader2 } from "lucide-react";
 import { jsPDF } from "jspdf";
+import autoTable from "jspdf-autotable";
 import type { AuditReport } from "@/types/audit";
 
 export function downloadVerifiedPdfReport(report: AuditReport): void {
-  const doc = new jsPDF({ unit: "pt", format: "letter" });
-  const pageW = doc.internal.pageSize.getWidth();
-  const pageH = doc.internal.pageSize.getHeight();
-  const margin = 44;
-  const contentW = pageW - margin * 2;
-  let y = 48;
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const pageW = doc.internal.pageSize.getWidth(); // 210mm
+  const pageH = doc.internal.pageSize.getHeight(); // 297mm
+  const margin = 18;
+  const contentW = pageW - margin * 2; // 174mm
 
-  const ensureSpace = (needed: number) => {
-    if (y + needed > pageH - 48) {
-      doc.addPage();
-      y = 48;
-    }
-  };
-
-  const drawSectionHeader = (num: string, title: string) => {
-    ensureSpace(34);
-    y += 8;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(12);
-    doc.setTextColor(11, 17, 32);
-    doc.text(`${num}. ${title}`, margin, y);
-    y += 6;
-    doc.setDrawColor(220, 227, 238);
-    doc.setLineWidth(1);
-    doc.line(margin, y, pageW - margin, y);
-    y += 14;
-  };
-
-  const writeWrapped = (
-    text: string,
-    fontSize = 9.5,
-    bold = false,
-    color: [number, number, number] = [30, 41, 59]
-  ) => {
-    doc.setFont("helvetica", bold ? "bold" : "normal");
-    doc.setFontSize(fontSize);
-    doc.setTextColor(...color);
-    const lines = doc.splitTextToSize(text, contentW);
-    for (const line of lines) {
-      ensureSpace(14);
-      doc.text(line, margin, y);
-      y += 13;
-    }
-  };
-
-  // Header
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(18);
-  doc.setTextColor(11, 17, 32);
-  doc.text("Authentin — Verified Manuscript Integrity Certificate", margin, y);
-  y += 18;
+  const scanDate = new Date().toISOString().slice(0, 10);
+  const compactDate = scanDate.replace(/-/g, "");
+  const auditId = `AU-${compactDate}-${report.job_id.slice(0, 4).toUpperCase()}`;
 
   const origScore = report.originality_score;
   const plagPct =
     origScore !== null && origScore !== undefined
       ? Math.max(0, Math.round((100 - origScore) * 10) / 10)
       : null;
+  const isHealthyVerdict = origScore === null || origScore === undefined || origScore >= 95;
   const headlineVerdict =
     origScore === null || origScore === undefined
       ? "Audit Completed"
-      : origScore >= 95
+      : isHealthyVerdict
       ? "Originality Verified"
       : "Originality Review Needed";
-  const scanDate = new Date().toISOString().slice(0, 10);
   const layoutLabel = report.two_column_detected ? "2-Column Academic" : "Single-Column";
 
-  // 1. Executive Verdict
-  drawSectionHeader("1", "Executive Verdict");
-  writeWrapped(`Headline Verdict: ${headlineVerdict}`, 10.5, true, [11, 17, 32]);
-  writeWrapped(
-    `Manuscript: ${report.filename}  |  Scan Date: ${scanDate}  |  Word Count: ${report.total_words.toLocaleString()}  |  Citation Style: ${report.detected_style}  |  Layout: ${layoutLabel}`,
-    9.5,
-    false,
-    [30, 41, 59]
-  );
-
-  // 2. Audit Scorecard
-  drawSectionHeader("2", "Audit Scorecard");
   const scholarlyRefs = report.references.filter(
     (r) => (r.source_category || "scholarly") === "scholarly"
   );
@@ -91,157 +36,370 @@ export function downloadVerifiedPdfReport(report: AuditReport): void {
     (r) => r.status !== "unverified_rate_limited" && r.status !== "unverified_timeout"
   );
   const verifiedCount = scholarlyRefs.filter((r) => r.status === "verified").length;
+  const citTotal = checkedRefs.length || scholarlyRefs.length;
+
   const aiScore = report.ai_stylometry.ai_risk_score;
-  const aiBand =
-    aiScore === null || aiScore === undefined
-      ? "N/A"
-      : aiScore < 20 && !report.ai_stylometry.drift_detected
-      ? `${Math.round(aiScore)}% (Consistent Human Voice)`
-      : aiScore < 65
-      ? `${Math.round(aiScore)}% (Mixed Style)`
-      : `${Math.round(aiScore)}% (Needs Review)`;
+  const aiPct = aiScore !== null && aiScore !== undefined ? Math.round(aiScore) : null;
+  const driftedCount = report.ai_stylometry.section_metrics.filter((s) => s.flagged_drift).length;
+  const layoutIssuesCount = (report.layout_issues ?? []).length;
 
-  const scoreRows = [
-    ["Plagiarism", plagPct !== null ? `${plagPct}%` : "N/A"],
-    ["AI Detection", aiBand],
-    ["Referencing", `${verifiedCount}/${checkedRefs.length || scholarlyRefs.length} Verified (${report.detected_style})`],
-    [
-      "Formatting",
-      (report.layout_issues ?? []).length === 0
-        ? "Clean (0 errors)"
-        : `${(report.layout_issues ?? []).length} Issues`,
-    ],
-  ];
-  for (const [metric, val] of scoreRows) {
-    ensureSpace(18);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9.5);
-    doc.setTextColor(11, 17, 32);
-    doc.text(metric, margin, y);
-    doc.setTextColor(29, 78, 216);
-    doc.text(val, margin + 170, y);
-    y += 16;
-  }
+  // =========================================================================
+  // PAGE 1 OFFICIAL LETTERHEAD
+  // =========================================================================
+  // Drawn vector Row A ribbon-A emblem (11x11mm at margin, 16mm)
+  const ex = margin;
+  const ey = 16;
+  const sc = 11 / 64;
+  // Left primary leg (#0B1120)
+  doc.setFillColor(11, 17, 32);
+  doc.triangle(ex + 32 * sc, ey + 6 * sc, ex + 10 * sc, ey + 56 * sc, ex + 21.5 * sc, ey + 56 * sc, "F");
+  doc.triangle(ex + 32 * sc, ey + 6 * sc, ex + 21.5 * sc, ey + 56 * sc, ex + 32 * sc, ey + 30.5 * sc, "F");
+  // Right leg (#2563EB)
+  doc.setFillColor(37, 99, 235);
+  doc.triangle(ex + 32 * sc, ey + 6 * sc, ex + 54 * sc, ey + 56 * sc, ex + 42.5 * sc, ey + 56 * sc, "F");
+  doc.triangle(ex + 32 * sc, ey + 6 * sc, ex + 42.5 * sc, ey + 56 * sc, ex + 32 * sc, ey + 30.5 * sc, "F");
+  // Fountain-pen nib slit + breather hole (#FFFFFF)
+  doc.setFillColor(255, 255, 255);
+  doc.rect(ex + 30.6 * sc, ey + 10 * sc, 2.8 * sc, 13 * sc, "F");
+  doc.circle(ex + 32 * sc, ey + 24.5 * sc, 2.6 * sc, "F");
+  // White separation + Mint Emerald checkmark (#10B981)
+  doc.setDrawColor(255, 255, 255);
+  doc.setLineWidth(1.5);
+  doc.line(ex + 31 * sc, ey + 44.5 * sc, ex + 39.5 * sc, ey + 53 * sc);
+  doc.line(ex + 39.5 * sc, ey + 53 * sc, ex + 57 * sc, ey + 32.5 * sc);
+  doc.setDrawColor(16, 185, 129);
+  doc.setLineWidth(0.95);
+  doc.line(ex + 31 * sc, ey + 44.5 * sc, ex + 39.5 * sc, ey + 53 * sc);
+  doc.line(ex + 39.5 * sc, ey + 53 * sc, ex + 57 * sc, ey + 32.5 * sc);
 
-  // 3. Plagiarism & Matched Passages
-  drawSectionHeader("3", "Plagiarism & Matched Passages");
-  if (report.plagiarism_matches.length === 0) {
-    writeWrapped("0 plagiarized passages detected across unmasked body prose.", 9.5, true, [4, 120, 87]);
-  } else {
-    for (const m of report.plagiarism_matches.slice(0, 20)) {
-      const srcRef = m.source_doi ? `DOI: ${m.source_doi}` : m.source_url || "Scholarly record";
-      writeWrapped(
-        `[${m.match_type.toUpperCase()}] ${m.section} — ${m.source_title} (${srcRef})`,
-        9,
-        true,
-        [11, 17, 32]
-      );
-      writeWrapped(`"${m.span_text.slice(0, 240)}"`, 8.5, false, [30, 41, 59]);
-      y += 2;
-    }
-  }
+  // Dual-tone wordmark: Authen (#0B1120) + tin (#2563EB)
+  const wx = margin + 14;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(17);
+  doc.setTextColor(11, 17, 32);
+  doc.text("Authen", wx, 22.8);
+  const authenW = doc.getTextWidth("Authen");
+  doc.setTextColor(37, 99, 235);
+  doc.text("tin", wx + authenW, 22.8);
 
-  // 4. Plain-English Writing Style by Section (no perplexity/burstiness jargon)
-  drawSectionHeader("4", "Writing Style by Section");
-  if (report.ai_stylometry.section_metrics.length === 0) {
-    writeWrapped("No section-level writing style data available.", 9.5, false);
-  } else {
-    for (const s of report.ai_stylometry.section_metrics) {
-      const plainStatus = s.flagged_drift
-        ? "Needs review (tonal shift detected)"
-        : aiScore !== null && aiScore !== undefined && aiScore >= 20
-        ? "Mixed style"
-        : "Human-Written";
-      writeWrapped(
-        `${s.section}  |  ${s.word_count} words  |  ${plainStatus}`,
-        9,
-        s.flagged_drift,
-        s.flagged_drift ? [180, 83, 9] : [30, 41, 59]
-      );
-    }
-  }
+  doc.setFontSize(7.5);
+  doc.setTextColor(51, 65, 85);
+  doc.text("MULTI-AGENT AI RESEARCH VERIFICATION", wx, 27.5);
 
-  // 5. Verified References & DOI Ledger
-  drawSectionHeader("5", "Verified References & DOI Ledger");
-  if (report.references.length === 0) {
-    writeWrapped("No bibliography references detected in this manuscript.", 9.5, false);
-  } else {
-    for (const r of report.references.slice(0, 50)) {
-      const statusLabel =
-        r.status === "verified"
-          ? r.doi
-            ? "DOI Verified"
-            : "Scholarly Record Verified"
-          : r.status === "unverified_rate_limited" || r.status === "unverified_timeout"
-          ? "Check Pending"
-          : "Needs Review";
-      const cleanTitle = (r.verified_title || r.extracted_title || r.raw_text).slice(0, 110);
-      writeWrapped(
-        `[${statusLabel}] ${cleanTitle}${r.doi ? ` (DOI: ${r.doi})` : ""}`,
-        8.5,
-        r.status !== "verified",
-        r.status === "verified" ? [30, 41, 59] : [180, 83, 9]
-      );
-    }
-  }
-
-  // 6. Formatting & Layout Audit
-  drawSectionHeader("6", "Formatting & Layout Audit");
-  writeWrapped(`Detected Citation Style: ${report.detected_style}  |  Layout: ${layoutLabel}`, 9.5, true, [11, 17, 32]);
-  if ((report.layout_issues ?? []).length === 0) {
-    writeWrapped("0 formatting errors detected. Manuscript structure is clean.", 9.5, true, [4, 120, 87]);
-  } else {
-    for (const li of (report.layout_issues ?? []).slice(0, 20)) {
-      writeWrapped(
-        `[${li.severity.toUpperCase()}] ${li.title}: ${li.detail} Fix: ${li.fix}`,
-        9,
-        false,
-        [30, 41, 59]
-      );
-    }
-  }
-
-  ensureSpace(24);
-  y += 10;
+  // Right-aligned Scan Date, Audit ID, and Verdict Badge
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  doc.setTextColor(11, 17, 32);
+  doc.text(`Scan Date: ${scanDate}`, pageW - margin, 19.5, { align: "right" });
   doc.setFont("helvetica", "normal");
+  doc.setTextColor(51, 65, 85);
+  doc.text(`Audit ID: ${auditId}`, pageW - margin, 24, { align: "right" });
+
+  // Verdict Badge pill
+  const badgeW = 44;
+  const badgeH = 6.5;
+  const badgeX = pageW - margin - badgeW;
+  const badgeY = 26.2;
+  if (isHealthyVerdict) {
+    doc.setFillColor(236, 253, 245);
+    doc.setDrawColor(16, 185, 129);
+    doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 1.5, 1.5, "FD");
+    doc.setTextColor(4, 120, 87);
+  } else {
+    doc.setFillColor(254, 243, 199);
+    doc.setDrawColor(245, 158, 11);
+    doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 1.5, 1.5, "FD");
+    doc.setTextColor(180, 83, 9);
+  }
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  doc.text("Generated by Authentin — Research Paper Integrity & Citation Auditor", margin, y);
+  doc.text(headlineVerdict, badgeX + badgeW / 2, badgeY + 4.4, { align: "center" });
 
-  doc.save(`Authentin_Integrity_Report_${report.job_id.slice(0, 8)}.pdf`);
-}
+  // Header divider
+  doc.setDrawColor(220, 227, 238);
+  doc.setLineWidth(0.4);
+  doc.line(margin, 36, pageW - margin, 36);
 
-interface ExportReportProps {
-  report: AuditReport;
-}
+  let cursorY = 43;
 
-export default function ExportReport({ report }: ExportReportProps) {
-  const [isExportingPdf, setIsExportingPdf] = useState(false);
-
-  const handleExportPdf = async () => {
-    setIsExportingPdf(true);
-    try {
-      downloadVerifiedPdfReport(report);
-    } finally {
-      setIsExportingPdf(false);
+  const drawSectionHeading = (title: string) => {
+    if (cursorY > pageH - 40) {
+      doc.addPage();
+      cursorY = 20;
     }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11.5);
+    doc.setTextColor(11, 17, 32);
+    doc.text(title, margin, cursorY);
+    cursorY += 2.5;
+    doc.setDrawColor(37, 99, 235);
+    doc.setLineWidth(0.5);
+    doc.line(margin, cursorY, margin + 28, cursorY);
+    cursorY += 4.5;
   };
 
-  return (
-    <div className="no-print flex items-center">
-      <button
-        type="button"
-        onClick={handleExportPdf}
-        disabled={isExportingPdf}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-[#0B1120] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#1E293B] disabled:opacity-60"
-      >
-        {isExportingPdf ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        ) : (
-          <ArrowDown className="h-3.5 w-3.5 text-[#10B981]" />
-        )}
-        {isExportingPdf ? "Exporting..." : "Download PDF Certificate \u2193"}
-      </button>
-    </div>
-  );
+  // =========================================================================
+  // SECTION 1: PAPER OVERVIEW & EXECUTIVE SUMMARY
+  // =========================================================================
+  drawSectionHeading("1. Paper Overview & Executive Summary");
+
+  autoTable(doc, {
+    startY: cursorY,
+    margin: { left: margin, right: margin },
+    theme: "grid",
+    styles: {
+      font: "helvetica",
+      fontSize: 8.5,
+      cellPadding: 2.8,
+      textColor: [11, 17, 32],
+      lineColor: [220, 227, 238],
+      lineWidth: 0.25,
+    },
+    headStyles: {
+      fillColor: [11, 17, 32],
+      textColor: [255, 255, 255],
+      fontStyle: "bold",
+    },
+    columnStyles: {
+      0: { cellWidth: 42, fontStyle: "bold", fillColor: [248, 250, 252] },
+      1: { cellWidth: contentW / 2 - 42 },
+      2: { cellWidth: 42, fontStyle: "bold", fillColor: [248, 250, 252] },
+      3: { cellWidth: contentW / 2 - 42 },
+    },
+    body: [
+      ["Manuscript", report.filename, "Word Count", report.total_words.toLocaleString()],
+      ["Citation Style", report.detected_style || "Auto-Detected", "Layout", layoutLabel],
+      [
+        "Plagiarism",
+        plagPct !== null ? `${plagPct}% (${report.plagiarism_matches.length} spans)` : "N/A",
+        "AI Detection",
+        aiPct !== null ? `${aiPct}% (${driftedCount} flagged)` : "N/A",
+      ],
+      [
+        "Referencing",
+        `${verifiedCount}/${citTotal} Verified`,
+        "Formatting",
+        layoutIssuesCount === 0 ? "Clean (0 errors)" : `${layoutIssuesCount} ${layoutIssuesCount === 1 ? "error" : "errors"}`,
+      ],
+    ],
+  });
+
+  cursorY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5;
+
+  const execSummary = `Executive Summary: This ${report.total_words.toLocaleString()}-word ${layoutLabel.toLowerCase()} manuscript (${report.detected_style}) recorded ${
+    plagPct !== null ? `${plagPct}% similarity` : "completed similarity screening"
+  }, ${verifiedCount} of ${citTotal} scholarly references verified, ${
+    driftedCount === 0
+      ? "consistent human writing style across all sections"
+      : `${driftedCount} ${driftedCount === 1 ? "section" : "sections"} flagged for mixed writing style`
+  }, and ${layoutIssuesCount} formatting ${layoutIssuesCount === 1 ? "issue" : "issues"}.`;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(30, 41, 59);
+  const sumLines = doc.splitTextToSize(execSummary, contentW);
+  doc.text(sumLines, margin, cursorY);
+  cursorY += sumLines.length * 4.2 + 6;
+
+  // =========================================================================
+  // SECTION 2: PLAGIARISM & MATCHED PASSAGES
+  // =========================================================================
+  drawSectionHeading("2. Plagiarism & Matched Passages");
+
+  if (report.plagiarism_matches.length === 0) {
+    doc.setFillColor(236, 253, 245);
+    doc.setDrawColor(16, 185, 129);
+    doc.roundedRect(margin, cursorY, contentW, 9, 1.5, 1.5, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(4, 120, 87);
+    doc.text("0% Plagiarism — No copied or paraphrased passages detected across body prose.", margin + 4, cursorY + 5.8);
+    cursorY += 15;
+  } else {
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: margin, right: margin },
+      theme: "striped",
+      styles: {
+        font: "helvetica",
+        fontSize: 8,
+        cellPadding: 2.5,
+        textColor: [17, 24, 39],
+        overflow: "linebreak",
+      },
+      headStyles: { fillColor: [11, 17, 32], textColor: [255, 255, 255], fontStyle: "bold" },
+      columnStyles: {
+        0: { cellWidth: 9 },
+        1: { cellWidth: 28 },
+        2: { cellWidth: 65 },
+        3: { cellWidth: 20 },
+        4: { cellWidth: 52 },
+      },
+      head: [["#", "Section", "Matched Excerpt", "Type", "Source / Citation"]],
+      body: report.plagiarism_matches.slice(0, 25).map((m, i) => [
+        String(i + 1),
+        m.section,
+        m.span_text.slice(0, 180),
+        m.match_type.toUpperCase(),
+        `${m.source_title.slice(0, 80)}${m.source_doi ? ` (${m.source_doi})` : ""}`,
+      ]),
+    });
+    cursorY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 7;
+  }
+
+  // =========================================================================
+  // SECTION 3: WRITING STYLE & AI DETECTION BY SECTION
+  // =========================================================================
+  drawSectionHeading("3. Writing Style & AI Detection by Section");
+
+  if (report.ai_stylometry.section_metrics.length === 0) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(51, 65, 85);
+    doc.text("No section-level writing style metrics available.", margin, cursorY);
+    cursorY += 8;
+  } else {
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: margin, right: margin },
+      theme: "striped",
+      styles: {
+        font: "helvetica",
+        fontSize: 8.5,
+        cellPadding: 2.5,
+        textColor: [17, 24, 39],
+        overflow: "linebreak",
+      },
+      headStyles: { fillColor: [11, 17, 32], textColor: [255, 255, 255], fontStyle: "bold" },
+      columnStyles: {
+        0: { cellWidth: 58, fontStyle: "bold" },
+        1: { cellWidth: 22 },
+        2: { cellWidth: 34 },
+        3: { cellWidth: 60 },
+      },
+      head: [["Section", "Words", "Style Assessment", "Notes"]],
+      body: report.ai_stylometry.section_metrics.map((s) => {
+        const status = s.flagged_drift
+          ? "Needs Review"
+          : aiPct !== null && aiPct >= 20
+          ? "Mixed Style"
+          : "Human-Written";
+        const note = s.flagged_drift
+          ? "Noticeable phrasing shift compared to manuscript baseline"
+          : "Consistent with primary authorial voice";
+        return [s.section, String(s.word_count), status, note];
+      }),
+    });
+    cursorY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 7;
+  }
+
+  // =========================================================================
+  // SECTION 4: CITATIONS & REFERENCES VERIFICATION LEDGER
+  // =========================================================================
+  drawSectionHeading("4. Citations & References Verification Ledger");
+
+  if (report.references.length === 0) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(51, 65, 85);
+    doc.text("No bibliography references detected in this manuscript.", margin, cursorY);
+    cursorY += 8;
+  } else {
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: margin, right: margin },
+      theme: "striped",
+      styles: {
+        font: "helvetica",
+        fontSize: 7.8,
+        cellPadding: 2.3,
+        textColor: [17, 24, 39],
+        overflow: "linebreak",
+      },
+      headStyles: { fillColor: [11, 17, 32], textColor: [255, 255, 255], fontStyle: "bold" },
+      columnStyles: {
+        0: { cellWidth: 9 },
+        1: { cellWidth: 88 },
+        2: { cellWidth: 45 },
+        3: { cellWidth: 32, fontStyle: "bold" },
+      },
+      head: [["#", "Reference", "DOI / Scholarly Record", "Status"]],
+      body: report.references.slice(0, 80).map((r, i) => {
+        const statusLabel =
+          r.status === "verified"
+            ? r.doi
+              ? "DOI Verified"
+              : "Scholarly Record Verified"
+            : r.status === "unverified_rate_limited" || r.status === "unverified_timeout"
+            ? "Check Pending"
+            : "Needs Review";
+        const refText = (r.verified_title || r.extracted_title || r.raw_text).slice(0, 140);
+        const recText = r.doi || r.verified_url || "Indexed Record";
+        return [String(i + 1), refText, recText.slice(0, 60), statusLabel];
+      }),
+    });
+    cursorY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 7;
+  }
+
+  // =========================================================================
+  // SECTION 5: FORMATTING & LAYOUT COMPLIANCE AUDIT
+  // =========================================================================
+  drawSectionHeading("5. Formatting & Layout Compliance Audit");
+
+  if (layoutIssuesCount === 0) {
+    doc.setFillColor(236, 253, 245);
+    doc.setDrawColor(16, 185, 129);
+    doc.roundedRect(margin, cursorY, contentW, 9, 1.5, 1.5, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(4, 120, 87);
+    doc.text(
+      `Clean Layout — ${report.detected_style} (${layoutLabel}) passed with 0 formatting errors.`,
+      margin + 4,
+      cursorY + 5.8
+    );
+  } else {
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: margin, right: margin },
+      theme: "striped",
+      styles: {
+        font: "helvetica",
+        fontSize: 8.2,
+        cellPadding: 2.5,
+        textColor: [17, 24, 39],
+        overflow: "linebreak",
+      },
+      headStyles: { fillColor: [11, 17, 32], textColor: [255, 255, 255], fontStyle: "bold" },
+      columnStyles: {
+        0: { cellWidth: 22, fontStyle: "bold" },
+        1: { cellWidth: 48, fontStyle: "bold" },
+        2: { cellWidth: 104 },
+      },
+      head: [["Severity", "Issue", "Details & Recommended Fix"]],
+      body: (report.layout_issues ?? []).slice(0, 25).map((li) => [
+        li.severity.toUpperCase(),
+        li.title,
+        `${li.detail} Fix: ${li.fix}`,
+      ]),
+    });
+  }
+
+  // =========================================================================
+  // REPEATING FOOTER ON EVERY PAGE
+  // =========================================================================
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(220, 227, 238);
+    doc.setLineWidth(0.3);
+    doc.line(margin, pageH - 14, pageW - margin, pageH - 14);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(51, 65, 85);
+    doc.text("Authentin — Multi-Agent AI Research Verification", margin, pageH - 9);
+    doc.text(`Page ${p} of ${totalPages}`, pageW - margin, pageH - 9, { align: "right" });
+  }
+
+  doc.save(`Authentin_Integrity_Report_${report.job_id.slice(0, 8)}.pdf`);
 }

@@ -29,15 +29,15 @@ export default function SeoLandingPage({
   faqs,
 }: SeoLandingPageProps) {
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-[#0F172A]">
-      <header className="h-14 border-b border-[#E5E5E0] bg-white">
-        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#F7F9FC] text-[#0B1120]">
+      <header className="h-16 border-b border-[#E5E7EB] bg-white">
+        <div className="mx-auto flex h-full max-w-5xl items-center justify-between gap-4 pl-8 pr-4 sm:pr-6 lg:pl-16">
           <Link href="/" className="transition hover:opacity-90">
             <AuthentinBrand />
           </Link>
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1D4ED8]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#1D4ED8]"
           >
             Verify Manuscript &rarr;
           </Link>
@@ -49,7 +49,7 @@ export default function SeoLandingPage({
           <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-[#10B981]">
             {badge}
           </span>
-          <h1 className="mt-4 font-serif text-3xl font-semibold tracking-tight text-[#0F172A] sm:text-4xl">
+          <h1 className="mt-4 font-sans text-3xl font-extrabold tracking-tight text-[#0B1120] sm:text-4xl">
             {title}
           </h1>
           <p className="mt-3 text-base font-medium leading-relaxed text-[#334155]">
@@ -91,7 +91,7 @@ export default function SeoLandingPage({
         </section>
 
         <section className="mt-10 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-          <h2 className="font-serif text-xl font-semibold text-[#0F172A]">
+          <h2 className="font-sans text-xl font-extrabold text-[#0B1120]">
             Frequently Asked Questions
           </h2>
           <dl className="mt-5 space-y-5 divide-y divide-slate-100">

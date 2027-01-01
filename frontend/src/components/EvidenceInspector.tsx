@@ -215,6 +215,9 @@ export default function EvidenceInspector({
       ? "#F59E0B"
       : "#EF4444";
 
+  const isHealthyVerdict =
+    computedOriginality === null || (computedOriginality >= 95 && citNeedAttn === 0);
+
   const heroTitle =
     computedOriginality === null
       ? "Audit Completed"
@@ -237,7 +240,7 @@ export default function EvidenceInspector({
 
   const plagAccent: "emerald" | "amber" | "crimson" =
     plagPct === null || plagPct < 5 ? "emerald" : "crimson";
-  const plagStatusWord = plagAccent === "emerald" ? "Healthy" : "Action Needed";
+  const plagStatusWord = plagAccent === "emerald" ? "Safe" : "Alert";
 
   const aiAccent: "emerald" | "amber" | "crimson" =
     aiPct === null || (aiPct < 20 && driftedCount === 0)
@@ -247,16 +250,16 @@ export default function EvidenceInspector({
       : "amber";
   const aiStatusWord =
     aiAccent === "emerald"
-      ? "Healthy"
+      ? "Safe"
       : aiAccent === "crimson"
-      ? "Action Needed"
-      : "Attention";
+      ? "Alert"
+      : "Mixed";
 
-  const refAccent: "emerald" | "crimson" = citNeedAttn === 0 ? "emerald" : "crimson";
-  const refStatusWord = refAccent === "emerald" ? "Verified" : "Action Needed";
+  const refAccent: "cobalt" | "crimson" = citNeedAttn === 0 ? "cobalt" : "crimson";
+  const refStatusWord = refAccent === "cobalt" ? "Valid" : "Check";
 
   const fmtAccent: "emerald" | "amber" = layoutIssuesCount === 0 ? "emerald" : "amber";
-  const fmtStatusWord = fmtAccent === "emerald" ? "Clean" : "Attention";
+  const fmtStatusWord = fmtAccent === "emerald" ? "Clean" : "Check";
 
   type PlateSpec = {
     id: "evidence" | "drift" | "citations" | "formatting";
@@ -264,7 +267,7 @@ export default function EvidenceInspector({
     statusWord: string;
     value: string;
     subtitle: string;
-    accent: "emerald" | "amber" | "crimson";
+    accent: "emerald" | "amber" | "crimson" | "cobalt";
   };
 
   const ceramicPlates: PlateSpec[] = [
@@ -328,6 +331,12 @@ export default function EvidenceInspector({
       status: "text-[#DC2626]",
       value: "text-[#B91C1C]",
       glow: "radial-gradient(circle at 100% 100%, rgba(239,68,68,0.22), transparent 68%)",
+    },
+    cobalt: {
+      slit: "bg-[#2563EB]",
+      status: "text-[#1D4ED8]",
+      value: "text-[#1D4ED8]",
+      glow: "radial-gradient(circle at 100% 100%, rgba(37,99,235,0.22), transparent 68%)",
     },
   };
 
@@ -411,8 +420,8 @@ export default function EvidenceInspector({
             </div>
           </div>
 
-          {/* B) Recessed 3D Tray with 4 Elevated Backlit Ceramic Plates */}
-          <div className="mx-4 my-4 grid grid-cols-2 gap-3 rounded-2xl bg-[#E9EEF5] p-3.5 shadow-[inset_0_2px_6px_rgba(15,23,42,0.10)]">
+          {/* B) Recessed 3D Tray with 4 Collision-Proof 3-Tier Ceramic Plates */}
+          <div className="mx-4 my-4 grid grid-cols-2 gap-3.5 rounded-2xl bg-[#E9EEF5] p-3.5 shadow-[inset_0_2px_6px_rgba(15,23,42,0.10)]">
             {ceramicPlates.map((plate) => {
               const sty = accentStyles[plate.accent];
               return (
@@ -434,20 +443,25 @@ export default function EvidenceInspector({
                     aria-hidden="true"
                   />
                   <div className="relative">
-                    <div className="flex items-baseline justify-between gap-1">
-                      <span className="text-[13px] font-bold text-[#0B1120]">
-                        {plate.title}
+                    {/* Row 1: Full-width Category Title */}
+                    <div className="whitespace-nowrap text-[13px] font-bold text-[#0B1120]">
+                      {plate.title}
+                    </div>
+                    {/* Row 2: Score Left + Single Short Uppercase Status Word Right */}
+                    <div className="mt-2 flex items-baseline justify-between gap-2">
+                      <span
+                        className={`text-[22px] font-extrabold leading-tight tracking-tight ${sty.value}`}
+                      >
+                        {plate.value}
                       </span>
-                      <span className={`text-[11px] font-extrabold ${sty.status}`}>
+                      <span
+                        className={`whitespace-nowrap text-[11px] font-extrabold uppercase tracking-wider ${sty.status}`}
+                      >
                         {plate.statusWord}
                       </span>
                     </div>
-                    <div
-                      className={`mt-1.5 text-[20px] font-extrabold leading-tight tracking-tight sm:text-[21px] ${sty.value}`}
-                    >
-                      {plate.value}
-                    </div>
-                    <div className="mt-1 text-[12px] font-semibold text-[#334155]">
+                    {/* Row 3: Crisp 1-line Subtitle */}
+                    <div className="mt-1.5 text-[12px] font-semibold text-[#334155]">
                       {plate.subtitle}
                     </div>
                   </div>
@@ -502,10 +516,10 @@ export default function EvidenceInspector({
               </div>
               <div className="min-w-0">
                 <div className="text-[13.5px] font-extrabold text-[#0B1120]">
-                  Ready for Journal Submission
+                  {isHealthyVerdict ? "Ready for Journal Submission" : "Audit Report Ready for Review"}
                 </div>
                 <div className="text-[12px] font-semibold text-[#334155]">
-                  Download your verified 6-part PDF audit certificate
+                  Download your aligned, cited 6-part Authentin PDF report
                 </div>
               </div>
             </div>
