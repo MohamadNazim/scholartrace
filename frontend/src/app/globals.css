@@ -84,36 +84,64 @@
   }
 }
 
-.authentin-ripple-ring {
-  animation: authentinRipple 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+@keyframes portalPulse {
+  0%,
+  100% {
+    transform: scale(0.96);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.85;
+  }
 }
 
-.authentin-ripple-ring-delay {
-  animation: authentinRipple 3.2s cubic-bezier(0.22, 1, 0.36, 1) 1.4s infinite;
+@keyframes portalViewEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-.chamfer-portal-outer {
+.portal-pulse-1 {
+  animation: portalPulse 3.6s ease-in-out infinite;
+}
+
+.portal-pulse-2 {
+  animation: portalPulse 3.6s ease-in-out 0.6s infinite;
+}
+
+.portal-pulse-3 {
+  animation: portalPulse 3.6s ease-in-out 1.2s infinite;
+}
+
+.portal-view-enter {
+  animation: portalViewEnter 300ms ease-out both;
+}
+
+.chamfer-portal-surface {
   clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 0 100%);
 }
 
-.chamfer-portal-inner {
-  clip-path: polygon(0 0, calc(100% - 23px) 0, 100% 23px, 100% 100%, 0 100%);
-}
-
 @media (min-width: 640px) {
-  .chamfer-portal-outer {
+  .chamfer-portal-surface {
     clip-path: polygon(0 0, calc(100% - 40px) 0, 100% 40px, 100% 100%, 0 100%);
-  }
-  .chamfer-portal-inner {
-    clip-path: polygon(0 0, calc(100% - 39px) 0, 100% 39px, 100% 100%, 0 100%);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .authentin-ripple-ring,
-  .authentin-ripple-ring-delay {
+  .portal-pulse-1,
+  .portal-pulse-2,
+  .portal-pulse-3 {
     animation: none;
-    opacity: 0.25;
+    opacity: 0.55;
+  }
+  .portal-view-enter {
+    animation: none;
   }
 }
 

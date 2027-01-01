@@ -780,32 +780,46 @@ export default function HomePage() {
           />
 
           {/* Bespoke Chamfered-Folder Manuscript Portal */}
-          <div className="relative mx-auto mt-9 w-full max-w-[780px]">
-            {/* Subtle radial cobalt-to-mint ambient wash behind portal */}
+          <div className="group relative mx-auto mt-9 w-full max-w-[780px]">
+            {/* Soft diffused ambient light halo */}
             <div
-              className="pointer-events-none absolute -inset-6 rounded-full blur-2xl"
+              className={`pointer-events-none absolute -inset-3 -z-10 rounded-[28px] blur-2xl transition-opacity duration-500 ease-out ${
+                isDragging ? "opacity-90" : "opacity-60 group-hover:opacity-90"
+              }`}
               style={{
                 background:
-                  "radial-gradient(circle at 45% 45%, rgba(37,99,235,0.10), rgba(16,185,129,0.08) 60%, transparent 80%)",
+                  "linear-gradient(135deg, rgba(37, 99, 235, 0.18) 0%, rgba(6, 182, 212, 0.12) 50%, rgba(16, 185, 129, 0.18) 100%)",
               }}
               aria-hidden="true"
             />
 
-            <div className="relative drop-shadow-[0_24px_56px_-24px_rgba(37,99,235,0.16)]">
+            <div className="relative">
               {/* Integrated Top-Left Folder Tabs */}
-              <div className="relative z-20 -mb-[2px] flex items-end pl-0">
+              <div className="relative z-30 flex items-end gap-1 pl-0">
                 <button
                   type="button"
                   onClick={() => {
                     setInputMode("pdf");
                     setErrorMsg(null);
                   }}
-                  className={`rounded-tl-[14px] rounded-tr-[14px] px-5 text-[13.5px] transition ${
+                  className={`relative rounded-t-2xl px-5 text-[13.5px] transition-all duration-300 ${
                     inputMode === "pdf"
-                      ? "border-x-[2px] border-t-[2px] border-[#2563EB] bg-white pb-3 pt-2.5 font-bold text-[#0B1120]"
-                      : "border-x border-t border-[#E2E8F0] bg-[#F1F5F9] pb-2.5 pt-2 font-semibold text-[#64748B] hover:text-[#0B1120]"
+                      ? "z-30 -mb-[2px] border-x border-t border-[#2563EB]/25 bg-[#F4F8FF] pb-3.5 pt-2.5 font-bold text-[#0B1120] shadow-[0_-4px_14px_-4px_rgba(37,99,235,0.22)]"
+                      : "mb-0 border-x border-t border-slate-200/80 bg-slate-100/75 pb-2.5 pt-2 font-semibold text-slate-500 hover:bg-white/80 hover:text-[#0B1120]"
                   }`}
                 >
+                  {inputMode === "pdf" && (
+                    <>
+                      <span
+                        className="pointer-events-none absolute inset-x-3.5 top-0 h-[2.5px] rounded-full bg-gradient-to-r from-[#2563EB] via-[#06B6D4] to-[#10B981]"
+                        aria-hidden="true"
+                      />
+                      <span
+                        className="pointer-events-none absolute -bottom-[3px] inset-x-0 h-[5px] bg-[#F4F8FF]"
+                        aria-hidden="true"
+                      />
+                    </>
+                  )}
                   Upload PDF
                 </button>
                 <button
@@ -814,31 +828,79 @@ export default function HomePage() {
                     setInputMode("text");
                     setErrorMsg(null);
                   }}
-                  className={`-ml-px rounded-tl-[14px] rounded-tr-[14px] px-5 text-[13.5px] transition ${
+                  className={`relative rounded-t-2xl px-5 text-[13.5px] transition-all duration-300 ${
                     inputMode === "text"
-                      ? "border-x-[2px] border-t-[2px] border-[#2563EB] bg-white pb-3 pt-2.5 font-bold text-[#0B1120]"
-                      : "border-x border-t border-[#E2E8F0] bg-[#F1F5F9] pb-2.5 pt-2 font-semibold text-[#64748B] hover:text-[#0B1120]"
+                      ? "z-30 -mb-[2px] border-x border-t border-[#2563EB]/25 bg-[#F4F8FF] pb-3.5 pt-2.5 font-bold text-[#0B1120] shadow-[0_-4px_14px_-4px_rgba(37,99,235,0.22)]"
+                      : "mb-0 border-x border-t border-slate-200/80 bg-slate-100/75 pb-2.5 pt-2 font-semibold text-slate-500 hover:bg-white/80 hover:text-[#0B1120]"
                   }`}
                 >
+                  {inputMode === "text" && (
+                    <>
+                      <span
+                        className="pointer-events-none absolute inset-x-3.5 top-0 h-[2.5px] rounded-full bg-gradient-to-r from-[#2563EB] via-[#06B6D4] to-[#10B981]"
+                        aria-hidden="true"
+                      />
+                      <span
+                        className="pointer-events-none absolute -bottom-[3px] inset-x-0 h-[5px] bg-[#F4F8FF]"
+                        aria-hidden="true"
+                      />
+                    </>
+                  )}
                   Paste Text
                 </button>
               </div>
 
-              {/* 45-deg Chamfered Top-Right Gradient Border Shell */}
+              {/* Luminous Chamfered Portal Surface + Dual-Layer SVG Gradient Stroke */}
               <div
-                className={`chamfer-portal-outer rounded-bl-[20px] rounded-br-[20px] p-[2px] transition-all duration-200 ${
-                  isDragging
-                    ? "bg-gradient-to-br from-[#2563EB] via-[#10B981] to-[#10B981]"
-                    : "bg-gradient-to-br from-[#2563EB] via-[#2563EB]/80 to-[#10B981]"
-                }`}
+                className="chamfer-portal-surface relative rounded-bl-[20px] rounded-br-[20px] transition-all duration-500 ease-out"
+                style={{
+                  background: isDragging
+                    ? "radial-gradient(circle at 50% 36%, rgba(219, 234, 254, 0.96) 0%, rgba(244, 248, 255, 0.98) 52%, rgba(209, 250, 229, 0.82) 100%)"
+                    : "radial-gradient(circle at 50% 36%, rgba(239, 246, 255, 0.92) 0%, rgba(255, 255, 255, 0.98) 52%, rgba(236, 253, 245, 0.72) 100%)",
+                  boxShadow:
+                    "inset 0 1px 0 rgba(255,255,255,0.95), inset 0 0 48px rgba(37, 99, 235, 0.045), 0 24px 60px -24px rgba(15, 23, 42, 0.12)",
+                }}
               >
-                <div
-                  className={`chamfer-portal-inner rounded-bl-[18px] rounded-br-[18px] transition-colors duration-200 ${
-                    isDragging ? "bg-[#EFF6FF]/90" : "bg-white"
-                  }`}
+                {/* Dual-layer SVG gradient stroke matching exact chamfered folder path */}
+                <svg
+                  className="pointer-events-none absolute inset-0 z-20 h-full w-full"
+                  viewBox="0 0 780 360"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
                 >
+                  <defs>
+                    <linearGradient id="portalBorderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#2563EB" />
+                      <stop offset="50%" stopColor="#06B6D4" />
+                      <stop offset="100%" stopColor="#10B981" />
+                    </linearGradient>
+                  </defs>
+                  {/* Layer 1: 4px soft bloom stroke */}
+                  <path
+                    d="M 0 0 L 740 0 L 780 40 L 780 360 L 0 360 Z"
+                    fill="none"
+                    stroke="url(#portalBorderGrad)"
+                    strokeWidth="4"
+                    vectorEffect="non-scaling-stroke"
+                    style={{ opacity: 0.22, filter: "blur(3px)" }}
+                  />
+                  {/* Layer 2: 1.5px precision edge stroke */}
+                  <path
+                    d="M 0 0 L 740 0 L 780 40 L 780 360 L 0 360 Z"
+                    fill="none"
+                    stroke="url(#portalBorderGrad)"
+                    strokeWidth="1.5"
+                    vectorEffect="non-scaling-stroke"
+                    className={`transition-opacity duration-500 ease-out ${
+                      isDragging ? "opacity-95" : "opacity-55 group-hover:opacity-95"
+                    }`}
+                  />
+                </svg>
+
+                <div className="relative z-10">
                   {inputMode === "pdf" ? (
                     <div
+                      key={`pdf-${selectedFile ? "file" : "empty"}`}
                       role={selectedFile ? undefined : "button"}
                       tabIndex={selectedFile ? undefined : 0}
                       onClick={() => {
@@ -861,13 +923,13 @@ export default function HomePage() {
                         const dropped = e.dataTransfer.files?.[0] || null;
                         handleFilePicked(dropped);
                       }}
-                      className={`flex min-h-[300px] flex-col items-center justify-center p-6 text-center sm:min-h-[330px] sm:p-10 ${
+                      className={`portal-view-enter flex min-h-[296px] flex-col items-center justify-center px-6 py-10 text-center sm:min-h-[320px] sm:px-10 sm:py-12 ${
                         selectedFile ? "" : "cursor-pointer"
                       }`}
                     >
                       {selectedFile ? (
                         <div className="flex w-full max-w-md flex-col items-center gap-5">
-                          <div className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#DCE3EE] bg-[#F8FAFC] px-4 py-3.5">
+                          <div className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#DCE3EE] bg-white/90 px-4 py-3.5 shadow-sm">
                             <div className="flex min-w-0 items-center gap-3">
                               <FileText className="h-5 w-5 shrink-0 text-[#2563EB]" />
                               <div className="min-w-0 text-left">
@@ -896,34 +958,59 @@ export default function HomePage() {
                             type="button"
                             onClick={startAudit}
                             disabled={!canSubmit}
-                            className="inline-flex w-full items-center justify-center rounded-xl bg-[#0B1120] px-7 py-3 text-[15px] font-semibold text-white shadow-sm transition hover:bg-[#1E293B] active:translate-y-[1px] sm:w-auto"
+                            className="inline-flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#0B1120] to-[#1E293B] px-7 py-3 text-[15px] font-semibold text-white shadow-[0_10px_24px_-10px_rgba(11,17,32,0.55)] transition-all duration-300 hover:-translate-y-0.5 hover:from-[#1E293B] hover:to-[#0B1120] active:translate-y-0 sm:w-auto"
                           >
                             {isSubmitting ? "Starting..." : "Verify Manuscript \u2192"}
                           </button>
                         </div>
                       ) : (
                         <>
-                          {/* Magnetic Ripple Halo + Obsidian-to-Cobalt Document Upload Icon */}
+                          {/* 4-Layer Concentric Magnetic Ripple & Luminous Glass Medallion */}
                           <div
-                            className={`relative flex h-24 w-24 items-center justify-center transition-transform duration-200 ${
-                              isDragging ? "scale-90" : "scale-100"
+                            className={`relative flex h-36 w-36 items-center justify-center transition-transform duration-500 ease-out sm:h-40 sm:w-40 ${
+                              isDragging ? "scale-95" : "group-hover:scale-105"
                             }`}
                           >
+                            {/* Layer A: Radial light pool */}
+                            <div
+                              className={`pointer-events-none absolute h-44 w-44 rounded-full blur-xl transition-opacity duration-500 ease-out ${
+                                isDragging ? "opacity-95" : "opacity-65 group-hover:opacity-100"
+                              }`}
+                              style={{
+                                background:
+                                  "radial-gradient(circle, rgba(37,99,235,0.22) 0%, rgba(6,182,212,0.14) 45%, rgba(16,185,129,0.08) 70%, transparent 100%)",
+                              }}
+                              aria-hidden="true"
+                            />
+                            {/* Layer B: 3 visible concentric rings */}
                             <span
-                              className="authentin-ripple-ring pointer-events-none absolute inset-0 rounded-full border border-[#2563EB]/25 bg-[#2563EB]/[0.03]"
+                              className="portal-pulse-1 pointer-events-none absolute h-36 w-36 rounded-full border border-blue-500/20"
                               aria-hidden="true"
                             />
                             <span
-                              className="authentin-ripple-ring-delay pointer-events-none absolute inset-2 rounded-full border border-[#10B981]/25 bg-[#10B981]/[0.03]"
+                              className="portal-pulse-2 pointer-events-none absolute h-28 w-28 rounded-full border border-cyan-500/25"
                               aria-hidden="true"
                             />
-                            <div className="relative z-10 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0B1120] to-[#2563EB] text-white shadow-sm">
-                              <FileUp className="h-6 w-6" strokeWidth={1.9} />
+                            <span
+                              className="portal-pulse-3 pointer-events-none absolute h-20 w-20 rounded-full border border-emerald-500/30"
+                              aria-hidden="true"
+                            />
+                            {/* Layer C: Luminous glass medallion */}
+                            <div
+                              className={`relative z-10 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0B1120] via-[#2563EB] to-[#10B981] text-white shadow-[0_12px_28px_-8px_rgba(37,99,235,0.5)] ring-1 ring-white/40 transition-transform duration-500 ease-out ${
+                                isDragging ? "scale-95" : "group-hover:-translate-y-1 group-hover:scale-105"
+                              }`}
+                            >
+                              <span
+                                className="pointer-events-none absolute inset-px rounded-[15px] bg-gradient-to-b from-white/25 to-transparent"
+                                aria-hidden="true"
+                              />
+                              <FileUp className="relative z-10 h-6 w-6" strokeWidth={2} />
                             </div>
                           </div>
 
-                          <p className="mt-4 text-lg font-bold text-[#0B1120] sm:text-xl">
-                            Drop your research paper PDF here
+                          <p className="mt-3 text-lg font-bold text-[#0B1120] transition-colors duration-300 sm:text-xl">
+                            {isDragging ? "Release to audit manuscript" : "Drop your research paper PDF here"}
                           </p>
                           <p className="mt-1.5 text-sm font-medium text-slate-600">
                             Any journal format
@@ -937,7 +1024,7 @@ export default function HomePage() {
                               e.stopPropagation();
                               fileInputRef.current?.click();
                             }}
-                            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-7 py-3 text-[15px] font-semibold text-white shadow-sm transition hover:bg-[#1D4ED8] active:translate-y-[1px] sm:w-auto"
+                            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#1D4ED8] px-7 py-3 text-[15px] font-semibold text-white shadow-[0_10px_24px_-8px_rgba(37,99,235,0.55)] transition-all duration-300 hover:-translate-y-0.5 hover:from-[#1D4ED8] hover:to-[#0B1120] hover:shadow-[0_14px_28px_-8px_rgba(11,17,32,0.5)] active:translate-y-0 sm:w-auto"
                           >
                             <FileUp className="h-4 w-4" />
                             Upload PDF
@@ -952,13 +1039,16 @@ export default function HomePage() {
                       )}
                     </div>
                   ) : (
-                    <div className="min-h-[300px] p-6 sm:min-h-[330px] sm:p-8">
+                    <div
+                      key="text-mode"
+                      className="portal-view-enter min-h-[296px] px-6 py-10 sm:min-h-[320px] sm:px-10 sm:py-12"
+                    >
                       <textarea
                         rows={8}
                         value={rawText}
                         onChange={(e) => setRawText(e.target.value)}
                         placeholder="Paste your abstract, section, or full manuscript text here..."
-                        className="min-h-[220px] w-full rounded-xl border border-[#DCE3EE] bg-[#F8FAFC] p-4 text-[14.5px] font-medium leading-relaxed text-[#0B1120] placeholder:text-[#64748B] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                        className="min-h-[210px] w-full rounded-xl border border-[#DCE3EE] bg-white/85 p-4 text-[14.5px] font-medium leading-relaxed text-[#0B1120] placeholder:text-[#64748B] shadow-inner transition-colors duration-200 focus:border-[#2563EB] focus:bg-white focus:outline-none"
                       />
 
                       {errorMsg && (
@@ -981,7 +1071,7 @@ export default function HomePage() {
                             type="button"
                             onClick={startAudit}
                             disabled={!canSubmit}
-                            className="inline-flex w-full items-center justify-center rounded-xl bg-[#0B1120] px-7 py-3 text-[15px] font-semibold text-white shadow-sm transition hover:bg-[#1E293B] active:translate-y-[1px] sm:w-auto"
+                            className="inline-flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#0B1120] to-[#1E293B] px-7 py-3 text-[15px] font-semibold text-white shadow-[0_10px_24px_-10px_rgba(11,17,32,0.55)] transition-all duration-300 hover:-translate-y-0.5 hover:from-[#1E293B] hover:to-[#0B1120] active:translate-y-0 sm:w-auto"
                           >
                             {isSubmitting ? "Starting..." : "Verify Manuscript \u2192"}
                           </button>
