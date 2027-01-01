@@ -52,7 +52,7 @@ export default function SeoLandingPage({
           <h1 className="mt-4 font-serif text-3xl font-semibold tracking-tight text-[#0F172A] sm:text-4xl">
             {title}
           </h1>
-          <p className="mt-3 text-base leading-relaxed text-[#475569]">
+          <p className="mt-3 text-base font-medium leading-relaxed text-[#334155]">
             {subtitle}
           </p>
 
@@ -78,10 +78,10 @@ export default function SeoLandingPage({
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]" />
                 <div>
-                  <h2 className="text-sm font-semibold text-[#0F172A]">
+                  <h2 className="text-[15px] font-bold text-[#0F172A]">
                     {feat.title}
                   </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-[#475569]">
+                  <p className="mt-1 text-[14px] font-medium leading-relaxed text-[#334155]">
                     {feat.description}
                   </p>
                 </div>
@@ -97,10 +97,10 @@ export default function SeoLandingPage({
           <dl className="mt-5 space-y-5 divide-y divide-slate-100">
             {faqs.map((faq, idx) => (
               <div key={faq.question} className={idx > 0 ? "pt-5" : ""}>
-                <dt className="text-sm font-semibold text-[#0F172A]">
+                <dt className="text-[15px] font-bold text-[#0F172A]">
                   {faq.question}
                 </dt>
-                <dd className="mt-1.5 text-sm leading-relaxed text-[#475569]">
+                <dd className="mt-1.5 text-[14.5px] font-medium leading-relaxed text-[#334155]">
                   {faq.answer}
                 </dd>
               </div>

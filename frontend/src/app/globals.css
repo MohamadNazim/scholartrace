@@ -20,21 +20,21 @@
   }
 }
 
-@keyframes authentinIntroRise {
+@keyframes authentinIntroCommand {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: scale(0.95);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: scale(1);
   }
 }
 
 @keyframes authentinResultsEnter {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -50,16 +50,16 @@
   animation: authentinCheckPulse 2.4s ease-in-out infinite;
 }
 
-.authentin-intro-rise {
-  animation: authentinIntroRise 350ms ease-out forwards;
+.authentin-intro-command {
+  animation: authentinIntroCommand 400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .authentin-results-enter {
-  animation: authentinResultsEnter 350ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: authentinResultsEnter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .authentin-results-enter-delayed {
-  animation: authentinResultsEnter 350ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
+  animation: authentinResultsEnter 300ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
 }
 
 @media print {
