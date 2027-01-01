@@ -753,15 +753,15 @@ export default function HomePage() {
           </div>
         </header>
 
-        <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
+        <main className="relative mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
           <div className="text-center">
-            <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#2563EB]">
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#2563EB] sm:text-xs">
               MULTI-AGENT AI VERIFICATION
             </p>
-            <h1 className="mt-2.5 text-4xl font-extrabold tracking-tight text-[#0B1120] sm:text-5xl">
-              Research Paper Integrity Checker
+            <h1 className="mt-2.5 text-3xl font-extrabold tracking-[-0.03em] text-[#0B1120] sm:text-5xl">
+              Verify Before Peer Review.
             </h1>
-            <p className="mx-auto mt-3 max-w-2xl text-base font-semibold text-[#334155]">
+            <p className="mx-auto mt-3 max-w-2xl text-[15px] font-medium text-slate-600 sm:text-base">
               Powered by specialized AI verification agents &mdash; auditing plagiarism,
               writing style, references, and formatting in one pass.
             </p>
@@ -779,60 +779,73 @@ export default function HomePage() {
             }}
           />
 
-          {/* Sculpted 3D Recessed Upload Dock */}
-          <div className="mx-auto mt-8 max-w-3xl rounded-[26px] bg-[#E9EEF5] p-3 shadow-[inset_0_2px_8px_rgba(15,23,42,0.10)]">
-            <div className="relative overflow-hidden rounded-[20px] border border-white/90 border-b-[4px] border-b-[#CBD5E1] bg-white shadow-[0_16px_34px_-12px_rgba(15,23,42,0.12)]">
-              {/* Top inlaid 3px cobalt-to-emerald light-slit channel */}
-              <div
-                className="h-[3px] w-full bg-gradient-to-r from-[#2563EB] to-[#10B981]"
-                aria-hidden="true"
-              />
+          {/* Bespoke Chamfered-Folder Manuscript Portal */}
+          <div className="relative mx-auto mt-9 w-full max-w-[780px]">
+            {/* Subtle radial cobalt-to-mint ambient wash behind portal */}
+            <div
+              className="pointer-events-none absolute -inset-6 rounded-full blur-2xl"
+              style={{
+                background:
+                  "radial-gradient(circle at 45% 45%, rgba(37,99,235,0.10), rgba(16,185,129,0.08) 60%, transparent 80%)",
+              }}
+              aria-hidden="true"
+            />
 
-              {/* Clean capability header */}
-              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-[#E5E7EB] bg-[#FAFBFD] px-6 py-3 text-center text-xs font-bold text-[#1E293B]">
-                <span>Standardized Peer-Review Audit</span>
-                <span className="text-[#94A3B8]">&middot;</span>
-                <span>Verified Scholarly Citations</span>
-                <span className="text-[#94A3B8]">&middot;</span>
-                <span>Zero Manuscript Retention</span>
+            <div className="relative drop-shadow-[0_24px_56px_-24px_rgba(37,99,235,0.16)]">
+              {/* Integrated Top-Left Folder Tabs */}
+              <div className="relative z-20 -mb-[2px] flex items-end pl-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputMode("pdf");
+                    setErrorMsg(null);
+                  }}
+                  className={`rounded-tl-[14px] rounded-tr-[14px] px-5 text-[13.5px] transition ${
+                    inputMode === "pdf"
+                      ? "border-x-[2px] border-t-[2px] border-[#2563EB] bg-white pb-3 pt-2.5 font-bold text-[#0B1120]"
+                      : "border-x border-t border-[#E2E8F0] bg-[#F1F5F9] pb-2.5 pt-2 font-semibold text-[#64748B] hover:text-[#0B1120]"
+                  }`}
+                >
+                  Upload PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputMode("text");
+                    setErrorMsg(null);
+                  }}
+                  className={`-ml-px rounded-tl-[14px] rounded-tr-[14px] px-5 text-[13.5px] transition ${
+                    inputMode === "text"
+                      ? "border-x-[2px] border-t-[2px] border-[#2563EB] bg-white pb-3 pt-2.5 font-bold text-[#0B1120]"
+                      : "border-x border-t border-[#E2E8F0] bg-[#F1F5F9] pb-2.5 pt-2 font-semibold text-[#64748B] hover:text-[#0B1120]"
+                  }`}
+                >
+                  Paste Text
+                </button>
               </div>
 
-              <div className="p-5 sm:p-7">
-                {inputMode === "pdf" ? (
-                  selectedFile ? (
-                    <div className="flex min-h-[220px] flex-col items-center justify-center rounded-2xl border border-[#DCE3EE] bg-[#F8FAFC] p-5 text-center">
-                      <div className="flex w-full max-w-md flex-col items-center justify-between gap-3 rounded-xl border border-[#CBD5E1] bg-white px-4 py-3.5 shadow-sm sm:flex-row">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <FileText className="h-5 w-5 shrink-0 text-[#2563EB]" />
-                          <div className="min-w-0 text-left">
-                            <div className="truncate text-[14px] font-bold text-[#0B1120]">
-                              {selectedFile.name}
-                            </div>
-                            <div className="text-xs font-semibold text-[#334155]">
-                              {(selectedFile.size / 1024).toFixed(0)} KB &middot; Ready for audit
-                            </div>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedFile(null);
-                            setErrorMsg(null);
-                          }}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#CBD5E1] px-2.5 py-1 text-xs font-bold text-[#334155] transition hover:bg-slate-100 hover:text-[#0B1120]"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
+              {/* 45-deg Chamfered Top-Right Gradient Border Shell */}
+              <div
+                className={`chamfer-portal-outer rounded-bl-[20px] rounded-br-[20px] p-[2px] transition-all duration-200 ${
+                  isDragging
+                    ? "bg-gradient-to-br from-[#2563EB] via-[#10B981] to-[#10B981]"
+                    : "bg-gradient-to-br from-[#2563EB] via-[#2563EB]/80 to-[#10B981]"
+                }`}
+              >
+                <div
+                  className={`chamfer-portal-inner rounded-bl-[18px] rounded-br-[18px] transition-colors duration-200 ${
+                    isDragging ? "bg-[#EFF6FF]/90" : "bg-white"
+                  }`}
+                >
+                  {inputMode === "pdf" ? (
                     <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => fileInputRef.current?.click()}
+                      role={selectedFile ? undefined : "button"}
+                      tabIndex={selectedFile ? undefined : 0}
+                      onClick={() => {
+                        if (!selectedFile) fileInputRef.current?.click();
+                      }}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
+                        if (!selectedFile && (e.key === "Enter" || e.key === " ")) {
                           e.preventDefault();
                           fileInputRef.current?.click();
                         }
@@ -848,107 +861,141 @@ export default function HomePage() {
                         const dropped = e.dataTransfer.files?.[0] || null;
                         handleFilePicked(dropped);
                       }}
-                      className={`flex min-h-[220px] cursor-pointer flex-col items-center justify-center rounded-2xl border p-8 text-center transition-colors ${
-                        isDragging
-                          ? "border-[#2563EB] bg-blue-50/40"
-                          : "border-[#DCE3EE] bg-[#F8FAFC] hover:border-[#2563EB]"
+                      className={`flex min-h-[300px] flex-col items-center justify-center p-6 text-center sm:min-h-[330px] sm:p-10 ${
+                        selectedFile ? "" : "cursor-pointer"
                       }`}
                     >
-                      <FileUp className="h-8 w-8 text-[#2563EB]" strokeWidth={1.8} />
-                      <span className="mt-3 text-[16px] font-extrabold text-[#0B1120]">
-                        Drop your research paper PDF here
-                      </span>
-                      <span className="mt-1 text-[14px] font-semibold text-[#334155]">
-                        Supports 2-column IEEE, APA 7th, Harvard &amp; scanned PDFs
-                      </span>
-                      <div className="mt-5 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            fileInputRef.current?.click();
-                          }}
-                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#2563EB] bg-white px-4 py-2.5 text-[13.5px] font-bold text-[#2563EB] transition hover:bg-blue-50 sm:w-auto"
-                        >
-                          <FileUp className="h-4 w-4" />
-                          Upload PDF
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setInputMode("text");
-                            setErrorMsg(null);
-                          }}
-                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2.5 text-[13.5px] font-bold text-[#0B1120] transition hover:bg-slate-50 sm:w-auto"
-                        >
-                          <FileText className="h-4 w-4 text-[#334155]" />
-                          Paste Text
-                        </button>
-                      </div>
-                    </div>
-                  )
-                ) : (
-                  <div>
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="text-[14px] font-bold text-[#0B1120]">
-                        Paste Manuscript Text
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setInputMode("pdf");
-                          setErrorMsg(null);
-                        }}
-                        className="text-[13px] font-bold text-[#2563EB] hover:underline"
-                      >
-                        Back to PDF Upload
-                      </button>
-                    </div>
-                    <textarea
-                      rows={9}
-                      value={rawText}
-                      onChange={(e) => setRawText(e.target.value)}
-                      placeholder="Paste your manuscript prose and references here (at least 50 words)..."
-                      className="w-full rounded-xl border border-[#DCE3EE] bg-[#F8FAFC] p-3.5 text-[14.5px] font-medium leading-relaxed text-[#0B1120] placeholder:text-[#64748B] focus:border-[#2563EB] focus:bg-white focus:outline-none"
-                    />
-                    <div className="mt-2 flex items-center justify-between text-xs font-semibold text-[#334155]">
-                      <span>{pastedWordCount} words</span>
-                      {pastedWordCount > 0 && pastedWordCount < 50 && (
-                        <span className="text-[#B45309]">
-                          Add {50 - pastedWordCount} more words for full analysis
-                        </span>
+                      {selectedFile ? (
+                        <div className="flex w-full max-w-md flex-col items-center gap-5">
+                          <div className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#DCE3EE] bg-[#F8FAFC] px-4 py-3.5">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <FileText className="h-5 w-5 shrink-0 text-[#2563EB]" />
+                              <div className="min-w-0 text-left">
+                                <div className="truncate text-[14px] font-bold text-[#0B1120]">
+                                  {selectedFile.name}
+                                </div>
+                                <div className="text-xs font-semibold text-slate-600">
+                                  {(selectedFile.size / 1024).toFixed(0)} KB
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedFile(null);
+                                setErrorMsg(null);
+                              }}
+                              aria-label="Remove file"
+                              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-slate-600 transition hover:bg-slate-100 hover:text-[#0B1120]"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={startAudit}
+                            disabled={!canSubmit}
+                            className="inline-flex w-full items-center justify-center rounded-xl bg-[#0B1120] px-7 py-3 text-[15px] font-semibold text-white shadow-sm transition hover:bg-[#1E293B] active:translate-y-[1px] sm:w-auto"
+                          >
+                            {isSubmitting ? "Starting..." : "Verify Manuscript \u2192"}
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          {/* Magnetic Ripple Halo + Obsidian-to-Cobalt Document Upload Icon */}
+                          <div
+                            className={`relative flex h-24 w-24 items-center justify-center transition-transform duration-200 ${
+                              isDragging ? "scale-90" : "scale-100"
+                            }`}
+                          >
+                            <span
+                              className="authentin-ripple-ring pointer-events-none absolute inset-0 rounded-full border border-[#2563EB]/25 bg-[#2563EB]/[0.03]"
+                              aria-hidden="true"
+                            />
+                            <span
+                              className="authentin-ripple-ring-delay pointer-events-none absolute inset-2 rounded-full border border-[#10B981]/25 bg-[#10B981]/[0.03]"
+                              aria-hidden="true"
+                            />
+                            <div className="relative z-10 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0B1120] to-[#2563EB] text-white shadow-sm">
+                              <FileUp className="h-6 w-6" strokeWidth={1.9} />
+                            </div>
+                          </div>
+
+                          <p className="mt-4 text-lg font-bold text-[#0B1120] sm:text-xl">
+                            Drop your research paper PDF here
+                          </p>
+                          <p className="mt-1.5 text-sm font-medium text-slate-600">
+                            Any journal format
+                            <span className="mx-1.5 font-bold text-[#10B981]">&middot;</span>
+                            Instant multi-agent audit
+                          </p>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              fileInputRef.current?.click();
+                            }}
+                            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-7 py-3 text-[15px] font-semibold text-white shadow-sm transition hover:bg-[#1D4ED8] active:translate-y-[1px] sm:w-auto"
+                          >
+                            <FileUp className="h-4 w-4" />
+                            Upload PDF
+                          </button>
+                        </>
+                      )}
+
+                      {errorMsg && (
+                        <div className="mt-5 w-full max-w-md rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] font-bold text-[#DC2626]">
+                          {errorMsg}
+                        </div>
                       )}
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <div className="min-h-[300px] p-6 sm:min-h-[330px] sm:p-8">
+                      <textarea
+                        rows={8}
+                        value={rawText}
+                        onChange={(e) => setRawText(e.target.value)}
+                        placeholder="Paste your abstract, section, or full manuscript text here..."
+                        className="min-h-[220px] w-full rounded-xl border border-[#DCE3EE] bg-[#F8FAFC] p-4 text-[14.5px] font-medium leading-relaxed text-[#0B1120] placeholder:text-[#64748B] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                      />
 
-                {errorMsg && (
-                  <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] font-bold text-[#DC2626]">
-                    {errorMsg}
-                  </div>
-                )}
+                      {errorMsg && (
+                        <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] font-bold text-[#DC2626]">
+                          {errorMsg}
+                        </div>
+                      )}
 
-                <div className="mt-5 flex justify-end border-t border-[#E5E7EB] pt-4">
-                  <button
-                    type="button"
-                    onClick={startAudit}
-                    disabled={!canSubmit}
-                    className={`inline-flex w-full items-center justify-center rounded-xl px-7 py-3 text-[15px] font-bold transition-all active:translate-y-[1px] sm:w-auto ${
-                      canSubmit
-                        ? "bg-[#2563EB] text-white shadow-sm hover:bg-[#1D4ED8]"
-                        : "cursor-not-allowed bg-[#E2E8F0] text-[#64748B]"
-                    }`}
-                  >
-                    {isSubmitting ? "Starting..." : "Verify Manuscript \u2192"}
-                  </button>
+                      <div className="mt-4 flex flex-col items-center justify-between gap-3 sm:flex-row">
+                        <div className="text-xs font-semibold text-slate-600">
+                          <span>{pastedWordCount} words</span>
+                          {pastedWordCount > 0 && pastedWordCount < 50 && (
+                            <span className="ml-2 text-[#B45309]">
+                              &middot; Add {50 - pastedWordCount} more words for full analysis
+                            </span>
+                          )}
+                        </div>
+                        {pastedWordCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={startAudit}
+                            disabled={!canSubmit}
+                            className="inline-flex w-full items-center justify-center rounded-xl bg-[#0B1120] px-7 py-3 text-[15px] font-semibold text-white shadow-sm transition hover:bg-[#1E293B] active:translate-y-[1px] sm:w-auto"
+                          >
+                            {isSubmitting ? "Starting..." : "Verify Manuscript \u2192"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           </div>
 
           {/* 4-item inline summary strip */}
-          <p className="mt-5 text-center text-[13px] font-semibold text-[#334155]">
+          <p className="mt-6 text-center text-[13px] font-semibold text-slate-600">
             Plagiarism &middot; AI Detection &middot; Referencing &middot; Formatting &mdash; Audited by Specialized AI Agents
           </p>
 

@@ -69,6 +69,54 @@
   animation: authentinResultsEnter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes authentinRipple {
+  0% {
+    transform: scale(0.88);
+    opacity: 0.45;
+  }
+  70% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+.authentin-ripple-ring {
+  animation: authentinRipple 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.authentin-ripple-ring-delay {
+  animation: authentinRipple 3.2s cubic-bezier(0.22, 1, 0.36, 1) 1.4s infinite;
+}
+
+.chamfer-portal-outer {
+  clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 0 100%);
+}
+
+.chamfer-portal-inner {
+  clip-path: polygon(0 0, calc(100% - 23px) 0, 100% 23px, 100% 100%, 0 100%);
+}
+
+@media (min-width: 640px) {
+  .chamfer-portal-outer {
+    clip-path: polygon(0 0, calc(100% - 40px) 0, 100% 40px, 100% 100%, 0 100%);
+  }
+  .chamfer-portal-inner {
+    clip-path: polygon(0 0, calc(100% - 39px) 0, 100% 39px, 100% 100%, 0 100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .authentin-ripple-ring,
+  .authentin-ripple-ring-delay {
+    animation: none;
+    opacity: 0.25;
+  }
+}
+
 @media print {
   .no-print {
     display: none !important;
