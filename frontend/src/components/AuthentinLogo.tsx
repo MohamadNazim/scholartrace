@@ -51,6 +51,65 @@ export function AuthentinMark({ className = "h-8 w-8" }: MarkProps) {
   );
 }
 
+export function AuthentinLoadingMark({ className = "h-16 w-16" }: MarkProps) {
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-label="Authentin verifying"
+    >
+      {/* Subtle static structural guide */}
+      <path
+        d="M32 11L15 51M32 11L49 51M23 41H39"
+        stroke="#E2E8F0"
+        strokeWidth="7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Animated cobalt-blue ribbon A trace */}
+      <path
+        d="M15 51L32 11L49 51"
+        stroke="#2563EB"
+        strokeWidth="7.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="authentin-draw-ribbon"
+      />
+      {/* Geometric bottom-left fold accent */}
+      <path
+        d="M11 53.5L21 53.5L25.5 42.5"
+        stroke="#1D4ED8"
+        strokeWidth="5.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="authentin-draw-fold"
+      />
+      {/* Fountain-pen nib slit + breather hole at apex */}
+      <rect x="30.9" y="12.5" width="2.2" height="10.5" rx="1.1" fill="#FFFFFF" />
+      <circle cx="32" cy="24.8" r="2.3" fill="#FFFFFF" />
+      {/* White separation behind emerald checkmark */}
+      <path
+        d="M31 44.5L39.5 53L57 32.5"
+        stroke="#FFFFFF"
+        strokeWidth="8.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Animated emerald-green checkmark trace */}
+      <path
+        d="M31 44.5L39.5 53L57 32.5"
+        stroke="#10B981"
+        strokeWidth="4.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="authentin-draw-check"
+      />
+    </svg>
+  );
+}
+
 interface WordmarkProps {
   className?: string;
 }
@@ -81,7 +140,7 @@ interface BrandProps {
 
 export function AuthentinBrand({
   subtitle,
-  markClassName = "h-8 w-8",
+  markClassName = "h-7 w-7",
   wordmarkClassName = "text-lg leading-tight",
 }: BrandProps) {
   return (

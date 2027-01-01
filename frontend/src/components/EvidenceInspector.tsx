@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Chart as ChartJS,
   BarController,
@@ -16,9 +16,10 @@ import {
 import { Chart } from "react-chartjs-2";
 import {
   AlertCircle,
-  Bot,
+  ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronRight,
   Copy,
   ExternalLink,
   Sparkles,
@@ -63,11 +64,17 @@ export default function EvidenceInspector({
   replacedRefs,
   onReplaceGhost,
 }: EvidenceInspectorProps) {
-  const [activeTab, setActiveTab] = useState<"evidence" | "drift" | "citations" | "formatting">("evidence");
+  const [viewMode, setViewMode] = useState<"overview" | "evidence" | "drift" | "citations" | "formatting">("overview");
   const [formattedRefs, setFormattedRefs] = useState<Record<string, { text: string; cached: boolean }>>({});
   const [formattingId, setFormattingId] = useState<string | null>(null);
   const [formatError, setFormatError] = useState<string | null>(null);
   const [copiedRefKey, setCopiedRefKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (selectedSpanId) {
+      setViewMode("evidence");
+    }
+  }, [selectedSpanId]);
 
   const handleCopyRef = async (key: string, text: string) => {
     try {
@@ -218,63 +225,177 @@ export default function EvidenceInspector({
     },
   };
 
-  return (
-    <div className="flex h-full flex-col rounded-xl border border-slate-200 bg-white shadow-sm">
-      {/* Tabs */}
-      <div className="flex overflow-x-auto border-b border-slate-200 px-4 pt-3">
-        {[
-          { id: "evidence", label: `Evidence (${report.plagiarism_matches.length})` },
-          { id: "drift", label: "Style Drift" },
-          {
-            id: "citations",
-            label: `Citations & Style (${report.references.length})`,
-          },
-          {
-            id: "formatting",
-            label: `Formatting (${(report.layout_issues ?? []).length})`,
-          },
-        ].map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id as "evidence" | "drift" | "citations" | "formatting")}
-              className={`whitespace-nowrap border-b-2 px-3 pb-2.5 text-xs font-semibold transition ${
-                active
-                  ? "border-[#1D4ED8] text-[#1D4ED8]"
-                  : "border-transparent text-[#475569] hover:text-[#0F172A]"
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+  const activePlagWords = report.plagiarism_matches
+    .filter(
+      (m) =>
+        !resolvedIds.has(m.id) &&
+        !excludedSources.has((m.source_doi || m.source_title).toLowerCase())
+    )
+    .reduce(
+      (acc, m) =>
+        acc +
+        m.span_text
+          .replace(/\[MASKED_(?:EQ|TOKEN|QUOTE)\]/g, "")
+          .split(/\s+/)
+          .filter(Boolean).length,
+      0
+    );
+  const computedOriginality =
+    report.originality_score === null || report.originality_score === undefined
+      ? null
+      : Math.max(0, Math.min(100, Math.round((1 - activePlagWords / totalProseWords) * 1000) / 10));
 
-      {/* Tab Body */}
-      <div className="max-h-[680px] flex-1 overflow-y-auto p-4">
-        {activeTab === "evidence" && (
-          <div className="space-y-4">
-            {/* Agent Mode Badge */}
-            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs">
-              <div className="flex items-center gap-2">
-                <Bot className="h-4 w-4 text-[#1D4ED8]" />
-                <span className="font-semibold text-[#0F172A]">Verification Layer:</span>
-                <span className="font-mono text-[11px] text-[#475569]">
-                  {report.agent_layer.agent_mode === "deterministic_fallback"
-                    ? "Deterministic Analysis"
-                    : report.agent_layer.agent_mode === "langgraph_ollama"
-                    ? `AI Verification (Local)`
-                    : `AI Verification (Cloud)`}
+  const aiScore = report.ai_stylometry.ai_risk_score;
+  const aiBand =
+    aiScore === null || aiScore === undefined
+      ? null
+      : aiScore >= 65
+      ? "High"
+      : aiScore >= 20 || report.ai_stylometry.drift_detected
+      ? "Mixed"
+      : "Consistent";
+
+  const scholarlyRefs = report.references.filter((r) => (r.source_category || "scholarly") === "scholarly");
+  const checkedScholarly = scholarlyRefs.filter(
+    (r) => r.status !== "unverified_rate_limited" && r.status !== "unverified_timeout"
+  ).length;
+  const verifiedScholarly = scholarlyRefs.filter((r) => r.status === "verified").length;
+
+  const overviewRows: {
+    id: "evidence" | "drift" | "citations" | "formatting";
+    label: string;
+    value: string;
+    tone: "emerald" | "amber" | "red" | "purple" | "neutral";
+  }[] = [
+    {
+      id: "evidence",
+      label: "Originality",
+      value:
+        computedOriginality !== null
+          ? `${computedOriginality}%`
+          : report.total_words < 50
+          ? "Needs 50+ Words"
+          : "Scan Incomplete",
+      tone:
+        computedOriginality === null
+          ? "neutral"
+          : computedOriginality >= 85
+          ? "emerald"
+          : computedOriginality >= 65
+          ? "amber"
+          : "red",
+    },
+    {
+      id: "drift",
+      label: "AI Voice Drift",
+      value:
+        aiScore !== null && aiScore !== undefined
+          ? `${Math.round(aiScore)}% · ${aiBand}`
+          : report.total_words < 50
+          ? "Needs 50+ Words"
+          : "Scan Incomplete",
+      tone:
+        aiScore === null || aiScore === undefined
+          ? "neutral"
+          : aiScore < 20 && !report.ai_stylometry.drift_detected
+          ? "emerald"
+          : aiScore < 65
+          ? "amber"
+          : "purple",
+    },
+    {
+      id: "citations",
+      label: "Citations",
+      value:
+        scholarlyRefs.length > 0 && checkedScholarly > 0
+          ? `${verifiedScholarly}/${checkedScholarly} Verified`
+          : report.references.length === 0
+          ? "No References"
+          : scholarlyRefs.length === 0
+          ? "Web Links Only"
+          : "Check Delayed",
+      tone:
+        scholarlyRefs.length === 0 || checkedScholarly === 0
+          ? "neutral"
+          : verifiedScholarly === checkedScholarly
+          ? "emerald"
+          : verifiedScholarly / checkedScholarly >= 0.75
+          ? "amber"
+          : "red",
+    },
+    {
+      id: "formatting",
+      label: "Formatting",
+      value: `${report.detected_style} · ${(report.layout_issues ?? []).length} ${(report.layout_issues ?? []).length === 1 ? "Issue" : "Issues"}`,
+      tone: (report.layout_issues ?? []).length === 0 ? "emerald" : "amber",
+    },
+  ];
+
+  const toneClass = (tone: "emerald" | "amber" | "red" | "purple" | "neutral") => {
+    if (tone === "emerald") return "text-[#10B981]";
+    if (tone === "amber") return "text-[#D97706]";
+    if (tone === "red") return "text-[#DC2626]";
+    if (tone === "purple") return "text-[#7C3AED]";
+    return "text-[#475569]";
+  };
+
+  const viewTitle: Record<Exclude<typeof viewMode, "overview">, string> = {
+    evidence: `Originality (${report.plagiarism_matches.length})`,
+    drift: "AI Voice Drift",
+    citations: `Citations (${report.references.length})`,
+    formatting: `Formatting (${(report.layout_issues ?? []).length})`,
+  };
+
+  return (
+    <div className="flex h-full flex-col rounded-xl border border-[#E5E5E0] bg-white">
+      {viewMode === "overview" ? (
+        <div className="flex flex-col">
+          <div className="border-b border-[#E5E5E0] px-4 py-3">
+            <h2 className="font-serif text-sm font-semibold text-[#0F172A]">
+              Inspection Summary
+            </h2>
+            <p className="mt-0.5 text-xs text-[#475569]">
+              Select a category to inspect details.
+            </p>
+          </div>
+          <div className="divide-y divide-[#E5E5E0]">
+            {overviewRows.map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                onClick={() => setViewMode(row.id)}
+                className="flex w-full items-center justify-between px-4 py-4 text-left transition hover:bg-[#FAF9F6]"
+              >
+                <span className="text-sm font-medium text-[#0F172A]">{row.label}</span>
+                <span className="flex items-center gap-2">
+                  <span className={`font-mono text-sm font-semibold ${toneClass(row.tone)}`}>
+                    {row.value}
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-[#94A3B8]" />
                 </span>
-              </div>
-              {report.agent_layer.agent_mode === "deterministic_fallback" && (
-                <span className="rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[10px] text-[#475569]">
-                  SAFE MODE
-                </span>
-              )}
-            </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-between border-b border-[#E5E5E0] px-4 py-2.5">
+            <button
+              type="button"
+              onClick={() => setViewMode("overview")}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#475569] transition hover:text-[#0F172A]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Overview
+            </button>
+            <span className="font-mono text-xs font-medium text-[#0F172A]">
+              {viewTitle[viewMode]}
+            </span>
+          </div>
+
+          <div className="max-h-[680px] flex-1 overflow-y-auto p-4">
+            {viewMode === "evidence" && (
+              <div className="space-y-4">
 
             {/* Turnitin-Style Grouped Matched Sources */}
             {groupedSources.length > 0 && (
@@ -542,7 +663,7 @@ export default function EvidenceInspector({
           </div>
         )}
 
-        {activeTab === "drift" && (
+        {viewMode === "drift" && (
           <div className="space-y-4">
             <div className="rounded-lg border border-purple-200 bg-purple-50/40 p-3 text-xs">
               <div className="flex items-center gap-1.5 font-semibold text-[#7C3AED]">
@@ -628,7 +749,7 @@ export default function EvidenceInspector({
           </div>
         )}
 
-        {activeTab === "citations" && (
+        {viewMode === "citations" && (
           <div className="space-y-4">
             {formatError && (
               <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-[#DC2626]">
@@ -788,7 +909,7 @@ export default function EvidenceInspector({
           </div>
         )}
 
-        {activeTab === "formatting" && (
+        {viewMode === "formatting" && (
           <div className="space-y-5">
             {/* Section 1: Manuscript Completeness Checklist */}
             <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3">
@@ -923,7 +1044,9 @@ export default function EvidenceInspector({
             </div>
           </div>
         )}
-      </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

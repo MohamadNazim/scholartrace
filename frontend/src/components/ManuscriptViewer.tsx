@@ -1,12 +1,13 @@
 "use client";
 
-import React from "react";
-import { AlertTriangle, CheckCircle2, FileText } from "lucide-react";
+import React, { useState } from "react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ShieldCheck } from "lucide-react";
 import type { AuditReport, ParsedSection, PlagiarismMatch } from "@/types/audit";
 
 interface ManuscriptViewerProps {
   report: AuditReport;
   maskingEnabled: boolean;
+  onToggleMasking?: () => void;
   selectedSpanId: string | null;
   onSelectSpan: (spanId: string) => void;
   resolvedIds: Set<string>;
@@ -56,15 +57,24 @@ function renderMaskedChips(text: string) {
 export default function ManuscriptViewer({
   report,
   maskingEnabled,
+  onToggleMasking,
   selectedSpanId,
   onSelectSpan,
   resolvedIds,
   excludedSources,
 }: ManuscriptViewerProps) {
+  const [sectionsOpen, setSectionsOpen] = useState(false);
+
   const driftSections = new Set(
     report.ai_stylometry.section_metrics
       .filter((s) => s.flagged_drift)
       .map((s) => s.section.toLowerCase())
+  );
+
+  const plagSections = new Set(
+    report.plagiarism_matches
+      .filter((m) => !excludedSources.has((m.source_doi || m.source_title).toLowerCase()))
+      .map((m) => m.section.toLowerCase())
   );
 
   const scrollToSection = (secName: string) => {
@@ -212,58 +222,100 @@ export default function ManuscriptViewer({
   };
 
   return (
-    <div className="flex h-full flex-col rounded-xl border border-slate-200 bg-white shadow-sm">
-      {/* Header + Section Jump Pills */}
-      <div className="border-b border-slate-200 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <FileText className="h-4 w-4 text-[#1D4ED8]" />
-            <h2 className="text-sm font-semibold text-[#0F172A]">Annotated Manuscript</h2>
-            {report.two_column_detected && (
-              <span className="rounded-full bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-medium text-[#1D4ED8]">
-                2-Col Sorted
+    <div className="flex h-full flex-col rounded-xl border border-[#E5E5E0] bg-white">
+      {/* Quiet Manuscript Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E5E0] px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Collapsible Sections Dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setSectionsOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E5E0] bg-[#FAF9F6] px-2.5 py-1 text-xs font-medium text-[#0F172A] transition hover:bg-slate-100"
+            >
+              <span>Sections</span>
+              <span className="font-mono text-[11px] text-[#475569]">
+                ({report.sections.length})
               </span>
-            )}
-            {report.ocr_applied && (
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-medium text-[#16A34A]">
-                OCR Applied
-              </span>
+              <ChevronDown className="h-3.5 w-3.5 text-[#475569]" />
+            </button>
+            {sectionsOpen && (
+              <div className="absolute left-0 z-20 mt-1.5 max-h-72 w-72 overflow-y-auto rounded-xl border border-[#E5E5E0] bg-white p-1.5 shadow-sm">
+                {report.sections.map((sec, idx) => {
+                  const key = sec.name.toLowerCase();
+                  const hasDrift = driftSections.has(key);
+                  const hasPlag = plagSections.has(key);
+                  return (
+                    <button
+                      key={`${sec.name}-${idx}`}
+                      type="button"
+                      onClick={() => {
+                        scrollToSection(sec.name);
+                        setSectionsOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-[#0F172A] transition hover:bg-[#FAF9F6]"
+                    >
+                      <span className="truncate pr-2">{sec.name}</span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        {hasPlag && (
+                          <span
+                            className="h-2 w-2 rounded-full bg-[#DC2626]"
+                            title="Similarity match"
+                          />
+                        )}
+                        {hasDrift && (
+                          <span
+                            className="h-2 w-2 rounded-full bg-[#7C3AED]"
+                            title="AI voice drift"
+                          />
+                        )}
+                        {!hasPlag && !hasDrift && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#CBD5E1]" />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
-          <div className="flex items-center gap-3 text-[11px] text-[#475569]">
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#DC2626]" /> Verbatim
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#D97706]" /> Paraphrase
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#7C3AED]" /> AI Drift
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#16A34A]" /> Resolved
-            </span>
-          </div>
+
+          <span className="font-mono text-[11px] text-[#475569]">
+            Detected: <span className="font-medium text-[#0F172A]">{report.detected_style}</span>
+          </span>
+          {report.two_column_detected && (
+            <span className="font-mono text-[11px] text-[#2563EB]">2-Col</span>
+          )}
+          {report.ocr_applied && (
+            <span className="font-mono text-[11px] text-[#10B981]">OCR</span>
+          )}
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {report.sections.map((sec, idx) => {
-            const hasDrift = driftSections.has(sec.name.toLowerCase());
-            return (
-              <button
-                key={`${sec.name}-${idx}`}
-                type="button"
-                onClick={() => scrollToSection(sec.name)}
-                className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                  hasDrift
-                    ? "border-purple-200 bg-purple-50 text-[#7C3AED] hover:bg-purple-100"
-                    : "border-slate-200 bg-slate-50 text-[#475569] hover:border-slate-300 hover:text-[#0F172A]"
-                }`}
-              >
-                {sec.name}
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#475569]">
+          <span className="hidden items-center gap-1 sm:inline-flex">
+            <span className="h-2 w-2 rounded-sm bg-[#DC2626]" /> Verbatim
+          </span>
+          <span className="hidden items-center gap-1 sm:inline-flex">
+            <span className="h-2 w-2 rounded-sm bg-[#D97706]" /> Paraphrase
+          </span>
+          <span className="hidden items-center gap-1 sm:inline-flex">
+            <span className="h-2 w-2 rounded-sm bg-[#7C3AED]" /> Drift
+          </span>
+          {onToggleMasking && (
+            <button
+              type="button"
+              onClick={onToggleMasking}
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                maskingEnabled
+                  ? "border-[#2563EB]/30 bg-blue-50/70 text-[#2563EB]"
+                  : "border-[#E5E5E0] bg-white text-[#475569] hover:text-[#0F172A]"
+              }`}
+              title="Mask equations, tables, and quoted spans"
+            >
+              <ShieldCheck className="h-3 w-3" />
+              Safe-Mask {maskingEnabled ? "On" : "Off"}
+            </button>
+          )}
         </div>
       </div>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Download, FileText, Loader2, Printer } from "lucide-react";
+import { Download, FileText, Loader2 } from "lucide-react";
 import type { AuditReport } from "@/types/audit";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -23,10 +23,6 @@ export default function ExportReport({ report }: ExportReportProps) {
     a.download = `authentin-audit-${report.job_id.slice(0, 8)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-  };
-
-  const handlePrint = () => {
-    window.print();
   };
 
   const handleExportPdf = async () => {
@@ -60,31 +56,23 @@ export default function ExportReport({ report }: ExportReportProps) {
         <button
           type="button"
           onClick={handleDownloadJson}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] shadow-sm transition hover:bg-slate-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E5E0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0F172A] transition hover:bg-[#FAF9F6]"
         >
-          <Download className="h-3.5 w-3.5 text-[#1D4ED8]" />
-          Export JSON
-        </button>
-        <button
-          type="button"
-          onClick={handlePrint}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] shadow-sm transition hover:bg-slate-50"
-        >
-          <Printer className="h-3.5 w-3.5 text-[#475569]" />
-          Print
+          <Download className="h-3.5 w-3.5 text-[#475569]" />
+          JSON
         </button>
         <button
           type="button"
           onClick={handleExportPdf}
           disabled={isExportingPdf}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1D4ED8] disabled:opacity-60"
         >
           {isExportingPdf ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
             <FileText className="h-3.5 w-3.5" />
           )}
-          {isExportingPdf ? "Exporting..." : "Export Report (PDF)"}
+          {isExportingPdf ? "Exporting..." : "Export PDF"}
         </button>
       </div>
 
