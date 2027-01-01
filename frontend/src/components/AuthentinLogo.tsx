@@ -57,39 +57,28 @@ export function AuthentinLoadingMark({ className = "h-16 w-16" }: MarkProps) {
       viewBox="0 0 64 64"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className={className}
+      className={`authentin-breathe will-change-transform ${className}`}
       aria-label="Authentin verifying"
     >
-      {/* Subtle static structural guide */}
+      {/* Primary cobalt-blue folded ribbon A */}
       <path
-        d="M32 11L15 51M32 11L49 51M23 41H39"
-        stroke="#E2E8F0"
-        strokeWidth="7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        d="M32 6L10 56H21.5L32 30.5L42.5 56H54L32 6Z"
+        fill="#2563EB"
       />
-      {/* Animated cobalt-blue ribbon A trace */}
+      {/* Geometric bottom-left ribbon fold */}
       <path
-        d="M15 51L32 11L49 51"
-        stroke="#2563EB"
-        strokeWidth="7.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="authentin-draw-ribbon"
+        d="M10 56L21.5 56L27.2 42.2L17.4 39.2L10 56Z"
+        fill="#1D4ED8"
       />
-      {/* Geometric bottom-left fold accent */}
+      {/* Crossbar */}
       <path
-        d="M11 53.5L21 53.5L25.5 42.5"
-        stroke="#1D4ED8"
-        strokeWidth="5.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="authentin-draw-fold"
+        d="M23.5 39H39.5L37 45.5H21L23.5 39Z"
+        fill="#2563EB"
       />
       {/* Fountain-pen nib slit + breather hole at apex */}
-      <rect x="30.9" y="12.5" width="2.2" height="10.5" rx="1.1" fill="#FFFFFF" />
-      <circle cx="32" cy="24.8" r="2.3" fill="#FFFFFF" />
-      {/* White separation behind emerald checkmark */}
+      <rect x="30.8" y="10" width="2.4" height="12.5" rx="1.2" fill="#FFFFFF" />
+      <circle cx="32" cy="24.2" r="2.6" fill="#FFFFFF" />
+      {/* White negative-space separation behind emerald checkmark */}
       <path
         d="M31 44.5L39.5 53L57 32.5"
         stroke="#FFFFFF"
@@ -97,14 +86,14 @@ export function AuthentinLoadingMark({ className = "h-16 w-16" }: MarkProps) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      {/* Animated emerald-green checkmark trace */}
+      {/* Bold emerald-green checkmark with subtle opacity pulse */}
       <path
         d="M31 44.5L39.5 53L57 32.5"
         stroke="#10B981"
         strokeWidth="4.8"
         strokeLinecap="round"
         strokeLinejoin="round"
-        className="authentin-draw-check"
+        className="authentin-check-pulse"
       />
     </svg>
   );
